@@ -31,6 +31,24 @@ interface Skill {
   relevanceScore?: number;
 }
 
+interface HuntResult {
+  id: string;
+  source: string;
+  url: string;
+  title: string;
+  description: string;
+  extractedSkill: string;
+  riskTier: string;
+  huntedAt: string;
+  perplexityFormat?: {
+    name: string;
+    description: string;
+    source_url: string;
+    risk_level: string;
+    import_instructions: string;
+  };
+}
+
 export default function SkillHunterHome() {
   const [searchQuery, setSearchQuery] = useState('');
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -38,17 +56,75 @@ export default function SkillHunterHome() {
   const [activeTab, setActiveTab] = useState('search');
   const [powerUserMode, setPowerUserMode] = useState(false);
   const [discoverSkills, setDiscoverSkills] = useState<Skill[]>([]);
+  const [huntResults, setHuntResults] = useState<HuntResult[]>([]);
+  const [isHunting, setIsHunting] = useState(false);
+  const [huntQuery, setHuntQuery] = useState('');
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Load discover feed on mount
   useEffect(() => {
     console.log('Component mounted, loading discover feed');
     loadDiscoverFeed();
+    loadHuntResults();
   }, []);
   
   // Debug active tab changes
   useEffect(() => {
     console.log('Active tab changed to:', activeTab);
   }, [activeTab]);
+
+  const loadHuntResults = async () => {
+    try {
+      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/hunt/results?limit=20`);
+      const data = await response.json();
+      console.log('Hunt results loaded:', data.length);
+      setHuntResults(data);
+    } catch (error) {
+      console.error('Error loading hunt results:', error);
+    }
+  };
+
+  const handleHunt = async () => {
+    if (!huntQuery.trim()) return;
+
+    setIsHunting(true);
+    try {
+      console.log('Starting hunt for:', huntQuery);
+      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/hunt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: huntQuery,
+          sources: ['hackernews', 'github'],
+          limit: 5,
+        }),
+      });
+
+      const data = await response.json();
+      console.log('Hunt complete:', data);
+      
+      // Reload hunt results
+      await loadHuntResults();
+      setHuntQuery('');
+    } catch (error) {
+      console.error('Hunt error:', error);
+    } finally {
+      setIsHunting(false);
+    }
+  };
+
+  const copyToClipboard = async (text: string, id: string) => {
+    try {
+      // For web, use navigator.clipboard
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+        setCopiedId(id);
+        setTimeout(() => setCopiedId(null), 2000);
+      }
+    } catch (error) {
+      console.error('Copy error:', error);
+    }
+  };
 
   const loadDiscoverFeed = async () => {
     try {
@@ -313,6 +389,129 @@ export default function SkillHunterHome() {
     </View>
   );
 
+  const renderHuntTab = () => (
+    <View style={styles.tabContent}>
+      <View style={styles.discoverHeader}>
+        <Text style={styles.title}>🕷️ Hunt</Text>
+        <Text style={styles.subtitle}>Autonomous AI skills discovery</Text>
+      </View>
+
+      {/* Hunt Controls */}
+      <View style={styles.huntControls}>
+        <View style={styles.searchInputWrapper}>
+          <Ionicons name="flash" size={20} color="#ef4444" style={styles.searchIcon} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Hunt query (e.g. 'sushi scraper')"
+            placeholderTextColor="#6b7280"
+            value={huntQuery}
+            onChangeText={setHuntQuery}
+            onSubmitEditing={handleHunt}
+          />
+        </View>
+        <TouchableOpacity
+          style={[styles.huntButton, isHunting && styles.huntButtonActive]}
+          onPress={handleHunt}
+          disabled={isHunting}
+        >
+          {isHunting ? (
+            <ActivityIndicator size="small" color="#ffffff" />
+          ) : (
+            <Text style={styles.huntButtonText}>Hunt Now</Text>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {/* Hunting Indicator */}
+      {isHunting && (
+        <View style={styles.huntingIndicator}>
+          <View style={styles.huntingDot} />
+          <Text style={styles.huntingText}>
+            🟢 Hunting across HackerNews & GitHub...
+          </Text>
+        </View>
+      )}
+
+      {/* Hunt Results */}
+      <ScrollView style={styles.resultsScroll} showsVerticalScrollIndicator={false}>
+        {huntResults.length > 0 ? (
+          <>
+            <Text style={styles.resultsHeader}>
+              🎯 {huntResults.length} skills hunted
+            </Text>
+            {huntResults.map((result) => (
+              <View key={result.id} style={styles.huntCard}>
+                {/* Header */}
+                <View style={styles.skillHeader}>
+                  <View style={styles.skillTitleRow}>
+                    <Text style={styles.skillName} numberOfLines={1}>
+                      {result.title}
+                    </Text>
+                    <View
+                      style={[
+                        styles.riskBadge,
+                        { backgroundColor: getRiskColor(result.riskTier) },
+                      ]}
+                    >
+                      <Text style={styles.riskBadgeText}>
+                        {getRiskLabel(result.riskTier)}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.metaRow}>
+                    <Text style={styles.platform}>{result.source}</Text>
+                    <Text style={styles.separator}>•</Text>
+                    <Text style={styles.category}>
+                      {new Date(result.huntedAt).toLocaleDateString()}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Description */}
+                <Text style={styles.summary} numberOfLines={3}>
+                  {result.description}
+                </Text>
+
+                {/* Actions */}
+                <View style={styles.huntActions}>
+                  <TouchableOpacity
+                    style={styles.perplexityButton}
+                    onPress={() =>
+                      copyToClipboard(
+                        JSON.stringify(result.perplexityFormat, null, 2),
+                        result.id
+                      )
+                    }
+                  >
+                    <Ionicons name="copy-outline" size={16} color="#60a5fa" />
+                    <Text style={styles.perplexityButtonText}>
+                      {copiedId === result.id ? 'Copied!' : 'Copy Perplexity JSON'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.urlButton}
+                    onPress={() => console.log('Open URL:', result.url)}
+                  >
+                    <Ionicons name="open-outline" size={16} color="#9ca3af" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))}
+            <View style={styles.bottomSpacer} />
+          </>
+        ) : (
+          <View style={styles.emptyState}>
+            <Ionicons name="telescope-outline" size={48} color="#374151" />
+            <Text style={styles.emptyStateText}>No hunts yet</Text>
+            <Text style={styles.emptyStateHint}>
+              Try: "gluten sushi scraper", "IEP automation"
+            </Text>
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  );
+
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#0c0c0c" />
@@ -323,6 +522,7 @@ export default function SkillHunterHome() {
           console.log('Rendering main content, activeTab:', activeTab);
           if (activeTab === 'search') return renderSearchTab();
           if (activeTab === 'discover') return renderDiscoverTab();
+          if (activeTab === 'hunt') return renderHuntTab();
           if (activeTab === 'favorites') return renderFavoritesTab();
           if (activeTab === 'profile') return renderProfileTab();
           return renderSearchTab();
@@ -352,10 +552,7 @@ export default function SkillHunterHome() {
 
         <TouchableOpacity
           style={styles.navItem}
-          onPress={() => {
-            console.log('Discover tab clicked, setting activeTab to discover');
-            setActiveTab('discover');
-          }}
+          onPress={() => setActiveTab('discover')}
         >
           <Ionicons
             name={activeTab === 'discover' ? 'sparkles' : 'sparkles-outline'}
@@ -374,20 +571,23 @@ export default function SkillHunterHome() {
 
         <TouchableOpacity
           style={styles.navItem}
-          onPress={() => setActiveTab('favorites')}
+          onPress={() => {
+            console.log('Hunt tab clicked, setting activeTab to hunt');
+            setActiveTab('hunt');
+          }}
         >
           <Ionicons
-            name={activeTab === 'favorites' ? 'heart' : 'heart-outline'}
+            name={activeTab === 'hunt' ? 'flash' : 'flash-outline'}
             size={24}
-            color={activeTab === 'favorites' ? '#60a5fa' : '#6b7280'}
+            color={activeTab === 'hunt' ? '#ef4444' : '#6b7280'}
           />
           <Text
             style={[
               styles.navLabel,
-              activeTab === 'favorites' && styles.navLabelActive,
+              activeTab === 'hunt' && { color: '#ef4444' },
             ]}
           >
-            Favorites
+            Hunt
           </Text>
         </TouchableOpacity>
 
@@ -692,5 +892,80 @@ const styles = StyleSheet.create({
   },
   bottomSpacer: {
     height: 20,
+  },
+  huntControls: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 16,
+  },
+  huntButton: {
+    backgroundColor: '#ef4444',
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    minWidth: 100,
+  },
+  huntButtonActive: {
+    opacity: 0.7,
+  },
+  huntButtonText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  huntingIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1f2937',
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: 16,
+    gap: 8,
+  },
+  huntingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#10b981',
+  },
+  huntingText: {
+    color: '#10b981',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  huntCard: {
+    backgroundColor: '#1f1f1f',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#2a2a2a',
+  },
+  huntActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#2a2a2a',
+  },
+  perplexityButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#1e3a8a',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  perplexityButtonText: {
+    color: '#60a5fa',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  urlButton: {
+    padding: 8,
   },
 });
