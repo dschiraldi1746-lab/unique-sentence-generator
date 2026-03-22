@@ -41,8 +41,14 @@ export default function SkillHunterHome() {
 
   // Load discover feed on mount
   useEffect(() => {
+    console.log('Component mounted, loading discover feed');
     loadDiscoverFeed();
   }, []);
+  
+  // Debug active tab changes
+  useEffect(() => {
+    console.log('Active tab changed to:', activeTab);
+  }, [activeTab]);
 
   const loadDiscoverFeed = async () => {
     try {
@@ -242,9 +248,7 @@ export default function SkillHunterHome() {
     </View>
   );
 
-  const renderDiscoverTab = () => {
-    console.log('Rendering Discover tab, skills count:', discoverSkills.length);
-    return (
+  const renderDiscoverTab = () => (
     <View style={styles.tabContent}>
       <View style={styles.discoverHeader}>
         <Text style={styles.title}>🌟 Discover</Text>
@@ -269,7 +273,6 @@ export default function SkillHunterHome() {
       </ScrollView>
     </View>
   );
-  };
 
   const renderFavoritesTab = () => (
     <View style={styles.tabContent}>
@@ -316,10 +319,14 @@ export default function SkillHunterHome() {
 
       {/* Main Content */}
       <View style={styles.mainContent}>
-        {activeTab === 'search' && renderSearchTab()}
-        {activeTab === 'discover' && renderDiscoverTab()}
-        {activeTab === 'favorites' && renderFavoritesTab()}
-        {activeTab === 'profile' && renderProfileTab()}
+        {(() => {
+          console.log('Rendering main content, activeTab:', activeTab);
+          if (activeTab === 'search') return renderSearchTab();
+          if (activeTab === 'discover') return renderDiscoverTab();
+          if (activeTab === 'favorites') return renderFavoritesTab();
+          if (activeTab === 'profile') return renderProfileTab();
+          return renderSearchTab();
+        })()}
       </View>
 
       {/* Bottom Navigation */}
@@ -345,7 +352,10 @@ export default function SkillHunterHome() {
 
         <TouchableOpacity
           style={styles.navItem}
-          onPress={() => setActiveTab('discover')}
+          onPress={() => {
+            console.log('Discover tab clicked, setting activeTab to discover');
+            setActiveTab('discover');
+          }}
         >
           <Ionicons
             name={activeTab === 'discover' ? 'sparkles' : 'sparkles-outline'}
