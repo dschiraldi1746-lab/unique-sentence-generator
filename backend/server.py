@@ -9,8 +9,15 @@ from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 import uuid
 from datetime import datetime
+from datetime import timedelta
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 import json
+import httpx
+import asyncio
+from bs4 import BeautifulSoup
+import hashlib
+import re
+from typing import Set
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -84,6 +91,24 @@ class ReviewCreate(BaseModel):
     userId: str
     rating: float
     comment: str
+
+class HuntResult(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    source: str  # "HackerNews", "GitHub", "Reddit", etc.
+    url: str
+    title: str
+    description: str
+    extractedSkill: str
+    riskTier: str
+    huntedAt: datetime = Field(default_factory=datetime.utcnow)
+    hash: str  # For deduplication
+    fresh: bool = True  # <24h indicator
+    perplexityFormat: Optional[Dict[str, Any]] = None
+
+class HuntRequest(BaseModel):
+    query: Optional[str] = None
+    sources: List[str] = ["hackernews", "github"]
+    limit: int = 10
 
 # ============ AI COMPLIANCE CHECKER ============
 
@@ -183,6 +208,276 @@ class ComplianceAnalyzer:
 
 # Initialize analyzer
 compliance_analyzer = ComplianceAnalyzer()
+
+# ============ AUTONOMOUS HUNT SYSTEM ============
+
+class SkillHunter:
+    """Autonomous crawler for discovering AI skills across platforms"""
+    
+    def __init__(self):
+        self.api_key = os.environ.get('EMERGENT_LLM_KEY')
+        self.hunt_keywords = [
+            "sushi scraper", "gluten free menu AI", "IEP automation",
+            "4chan AI agent", "web scraping tool", "automation script",
+            "AI workflow", "GPT tool", "Claude agent", "skill builder"
+        ]
+        
+    def generate_content_hash(self, url: str, title: str) -> str:
+        """Generate hash for deduplication"""
+        content = f"{url}{title}".encode('utf-8')
+        return hashlib.md5(content).hexdigest()
+    
+    async def hunt_hackernews(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Hunt for AI skills on HackerNews Show HN"""
+        results = []
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                # Fetch Show HN stories
+                response = await client.get('https://api.hnpwa.com/v0/show/1.json')
+                response.raise_for_status()
+                stories = response.json()
+                
+                logger.info(f"Fetched {len(stories)} Show HN stories from HackerNews")
+                
+                # Filter for AI-related stories
+                ai_keywords = ['ai', 'agent', 'gpt', 'claude', 'llm', 'automation', 'scraper', 'bot', 'skill']
+                if query:
+                    ai_keywords.append(query.lower())
+                
+                for story in stories[:20]:  # Process top 20
+                    title = story.get('title', '').lower()
+                    url = story.get('url', f"https://news.ycombinator.com/item?id={story.get('id')}")
+                    
+                    # Check if story is AI-related
+                    if any(kw in title for kw in ai_keywords):
+                        results.append({
+                            'source': 'HackerNews',
+                            'url': url,
+                            'title': story.get('title', ''),
+                            'description': f"Show HN: {story.get('title', '')} ({story.get('points', 0)} points, {story.get('comments_count', 0)} comments)",
+                            'raw_data': story
+                        })
+                        
+                logger.info(f"Found {len(results)} AI-related Show HN stories")
+                
+        except Exception as e:
+            logger.error(f"HackerNews hunt error: {e}")
+            
+        return results
+    
+    async def hunt_github(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Hunt for AI skills on GitHub trending"""
+        results = []
+        try:
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+                # Scrape GitHub trending page
+                headers = {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                }
+                response = await client.get('https://github.com/trending', headers=headers)
+                response.raise_for_status()
+                
+                soup = BeautifulSoup(response.text, 'html.parser')
+                repos = soup.find_all('article', class_='Box-row')
+                
+                logger.info(f"Found {len(repos)} trending repos on GitHub")
+                
+                # Extract repo information
+                ai_keywords = ['ai', 'agent', 'gpt', 'claude', 'llm', 'automation', 'scraper', 'bot', 'skill']
+                if query:
+                    ai_keywords.append(query.lower())
+                
+                for repo in repos[:30]:  # Process top 30
+                    try:
+                        h2 = repo.find('h2', class_='h3')
+                        if not h2:
+                            continue
+                            
+                        repo_link = h2.find('a')
+                        if not repo_link:
+                            continue
+                            
+                        repo_name = repo_link.get('href', '').strip('/')
+                        repo_url = f"https://github.com/{repo_name}"
+                        
+                        # Get description
+                        desc_elem = repo.find('p', class_='col-9')
+                        description = desc_elem.text.strip() if desc_elem else ''
+                        
+                        # Get stars
+                        stars_elem = repo.find('span', class_='d-inline-block float-sm-right')
+                        stars = stars_elem.text.strip() if stars_elem else '0'
+                        
+                        # Check if AI-related
+                        combined_text = f"{repo_name} {description}".lower()
+                        if any(kw in combined_text for kw in ai_keywords):
+                            results.append({
+                                'source': 'GitHub',
+                                'url': repo_url,
+                                'title': repo_name,
+                                'description': f"{description} (⭐ {stars} stars today)",
+                                'raw_data': {'stars': stars, 'description': description}
+                            })
+                            
+                    except Exception as e:
+                        logger.error(f"Error parsing GitHub repo: {e}")
+                        continue
+                
+                logger.info(f"Found {len(results)} AI-related GitHub repos")
+                
+        except Exception as e:
+            logger.error(f"GitHub hunt error: {e}")
+            
+        return results
+    
+    async def extract_skill_with_ai(self, hunt_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Use AI to extract skill information and classify risk tier"""
+        try:
+            chat = LlmChat(
+                api_key=self.api_key,
+                session_id=f"hunt-{uuid.uuid4()}",
+                system_message="""You are SkillHunter's AI extraction engine. Extract AI skills/agents from discovered content.
+
+EXTRACTION RULES:
+1. Identify if this is an AI skill/agent/tool worth cataloging
+2. Auto-classify risk tier based on content:
+   - RED: Code snippets with aggressive techniques (scraping, automation, bot detection bypass, proxies)
+   - YELLOW: Prompts, workflows, experimental tools, unconventional methods
+   - GREEN: Standard vanilla tools, safe APIs, documented methods
+3. Extract actionable skill description
+4. Generate Perplexity Collection format
+
+Return JSON:
+{
+  "is_skill": true/false,
+  "skill_name": "extracted name",
+  "skill_description": "what it does",
+  "risk_tier": "red/yellow/green",
+  "reasoning": "why this tier",
+  "perplexity_format": {
+    "name": "skill name",
+    "description": "description",
+    "source_url": "url",
+    "risk_level": "tier",
+    "import_instructions": "how to use in Perplexity"
+  }
+}
+
+Be aggressive in classifying grey-area tools as RED. Innovation thrives in the grey."""
+            ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+            
+            user_message = UserMessage(
+                text=f"""Analyze this discovered content:
+
+Source: {hunt_data['source']}
+Title: {hunt_data['title']}
+Description: {hunt_data['description']}
+URL: {hunt_data['url']}
+
+Extract the AI skill and classify it. Return JSON only."""
+            )
+            
+            response = await chat.send_message(user_message)
+            
+            # Parse JSON response
+            response_text = response.strip()
+            if '```json' in response_text:
+                response_text = response_text.split('```json')[1].split('```')[0].strip()
+            elif '```' in response_text:
+                response_text = response_text.split('```')[1].split('```')[0].strip()
+                
+            extracted = json.loads(response_text)
+            
+            if extracted.get('is_skill'):
+                return extracted
+            return None
+            
+        except Exception as e:
+            logger.error(f"AI extraction error: {e}")
+            # Fallback to rule-based extraction
+            return {
+                "is_skill": True,
+                "skill_name": hunt_data['title'],
+                "skill_description": hunt_data['description'],
+                "risk_tier": "yellow",  # Default to experimental
+                "reasoning": "Rule-based classification (AI extraction failed)",
+                "perplexity_format": {
+                    "name": hunt_data['title'],
+                    "description": hunt_data['description'],
+                    "source_url": hunt_data['url'],
+                    "risk_level": "yellow",
+                    "import_instructions": "Visit URL for more details"
+                }
+            }
+    
+    async def hunt(self, request: HuntRequest) -> List[HuntResult]:
+        """Execute hunt across specified sources"""
+        all_results = []
+        
+        # Hunt across sources
+        hunt_tasks = []
+        if "hackernews" in request.sources:
+            hunt_tasks.append(self.hunt_hackernews(request.query))
+        if "github" in request.sources:
+            hunt_tasks.append(self.hunt_github(request.query))
+            
+        # Gather all hunt results
+        hunt_results = await asyncio.gather(*hunt_tasks, return_exceptions=True)
+        
+        # Flatten results
+        raw_results = []
+        for result in hunt_results:
+            if isinstance(result, list):
+                raw_results.extend(result)
+            elif isinstance(result, Exception):
+                logger.error(f"Hunt task failed: {result}")
+        
+        logger.info(f"Total raw results: {len(raw_results)}")
+        
+        # Process with AI extraction (limit to avoid overload)
+        seen_hashes: Set[str] = set()
+        
+        for hunt_data in raw_results[:request.limit]:
+            # Check if already exists in DB by hash
+            content_hash = self.generate_content_hash(hunt_data['url'], hunt_data['title'])
+            
+            if content_hash in seen_hashes:
+                continue
+            seen_hashes.add(content_hash)
+            
+            # Check if already in database
+            existing = await db.hunt_results.find_one({'hash': content_hash})
+            if existing:
+                logger.info(f"Skipping duplicate: {hunt_data['title']}")
+                continue
+            
+            # Extract skill with AI
+            extracted = await self.extract_skill_with_ai(hunt_data)
+            if not extracted or not extracted.get('is_skill'):
+                continue
+            
+            # Create hunt result
+            hunt_result = HuntResult(
+                source=hunt_data['source'],
+                url=hunt_data['url'],
+                title=extracted['skill_name'],
+                description=extracted['skill_description'],
+                extractedSkill=extracted['skill_description'],
+                riskTier=extracted['risk_tier'],
+                hash=content_hash,
+                perplexityFormat=extracted.get('perplexity_format')
+            )
+            
+            all_results.append(hunt_result)
+            
+            # Save to database
+            await db.hunt_results.insert_one(hunt_result.dict())
+            logger.info(f"Hunted: {hunt_result.title} [{hunt_result.riskTier}] from {hunt_result.source}")
+        
+        return all_results
+
+# Initialize hunter
+skill_hunter = SkillHunter()
 
 # ============ GREY SKILLS BOOSTING ============
 
@@ -435,6 +730,43 @@ async def discover_skills(limit: int = 10):
         return [Skill(**skill) for skill in skills[:limit]]
     except Exception as e:
         logger.error(f"Discover error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/hunt")
+async def hunt_skills(request: HuntRequest):
+    """🕷️ AUTONOMOUS HUNT - Crawl for AI skills across platforms"""
+    try:
+        logger.info(f"Starting hunt with query: {request.query}, sources: {request.sources}")
+        
+        # Execute hunt
+        results = await skill_hunter.hunt(request)
+        
+        logger.info(f"Hunt complete! Found {len(results)} new skills")
+        
+        return {
+            "status": "success",
+            "hunted": len(results),
+            "results": [result.dict() for result in results],
+            "message": f"🕷️ Hunt complete! Found {len(results)} new AI skills"
+        }
+    except Exception as e:
+        logger.error(f"Hunt error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/hunt/results", response_model=List[HuntResult])
+async def get_hunt_results(fresh_only: bool = False, limit: int = 20):
+    """Get recent hunt results"""
+    try:
+        query = {}
+        if fresh_only:
+            # Fresh = hunted in last 24 hours
+            cutoff = datetime.utcnow() - timedelta(days=1)
+            query['huntedAt'] = {'$gte': cutoff}
+        
+        results = await db.hunt_results.find(query).sort('huntedAt', -1).to_list(limit)
+        return [HuntResult(**result) for result in results]
+    except Exception as e:
+        logger.error(f"Get hunt results error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 # Include the router in the main app
