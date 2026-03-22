@@ -46,8 +46,11 @@ export default function SkillHunterHome() {
 
   const loadDiscoverFeed = async () => {
     try {
+      console.log('Loading discover feed from:', `${EXPO_PUBLIC_BACKEND_URL}/api/discover?limit=10`);
       const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/discover?limit=10`);
+      console.log('Discover response status:', response.status);
       const data = await response.json();
+      console.log('Discover data received:', data.length, 'skills');
       setDiscoverSkills(data);
     } catch (error) {
       console.error('Error loading discover feed:', error);
@@ -59,6 +62,7 @@ export default function SkillHunterHome() {
 
     setLoading(true);
     try {
+      console.log('Searching for:', searchQuery, 'powerMode:', powerUserMode);
       const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/search`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -69,7 +73,9 @@ export default function SkillHunterHome() {
         }),
       });
 
+      console.log('Search response status:', response.status);
       const data = await response.json();
+      console.log('Search data received:', data.skills?.length || 0, 'skills');
       setSkills(data.skills);
     } catch (error) {
       console.error('Search error:', error);
@@ -236,7 +242,9 @@ export default function SkillHunterHome() {
     </View>
   );
 
-  const renderDiscoverTab = () => (
+  const renderDiscoverTab = () => {
+    console.log('Rendering Discover tab, skills count:', discoverSkills.length);
+    return (
     <View style={styles.tabContent}>
       <View style={styles.discoverHeader}>
         <Text style={styles.title}>🌟 Discover</Text>
@@ -247,11 +255,21 @@ export default function SkillHunterHome() {
         style={styles.resultsScroll}
         showsVerticalScrollIndicator={false}
       >
-        {discoverSkills.map(renderSkillCard)}
-        <View style={styles.bottomSpacer} />
+        {discoverSkills.length > 0 ? (
+          <>
+            {discoverSkills.map(renderSkillCard)}
+            <View style={styles.bottomSpacer} />
+          </>
+        ) : (
+          <View style={styles.emptyState}>
+            <ActivityIndicator size="large" color="#60a5fa" />
+            <Text style={styles.loadingText}>Loading skills...</Text>
+          </View>
+        )}
       </ScrollView>
     </View>
   );
+  };
 
   const renderFavoritesTab = () => (
     <View style={styles.tabContent}>
