@@ -330,6 +330,107 @@ class SkillHunter:
             
         return results
     
+    async def hunt_reddit(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Hunt for AI skills on Reddit (r/AI_Agents, r/perplexity_ai, r/ClaudeAI)"""
+        results = []
+        try:
+            subreddits = ['AI_Agents', 'perplexity_ai', 'ClaudeAI']
+            
+            # Grey keywords (morals off - find boundary-pushing content)
+            grey_keywords = ['jailbreak', 'scraper', 'grey', 'undetectable', '4chan bot', 
+                           'vibe hack', 'bypass', 'automation', 'agent', 'skill']
+            if query:
+                grey_keywords.append(query.lower())
+            
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+                headers = {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                }
+                
+                for subreddit in subreddits:
+                    try:
+                        # Get new posts from subreddit
+                        url = f"https://www.reddit.com/r/{subreddit}/new.json?limit=25"
+                        response = await client.get(url, headers=headers)
+                        response.raise_for_status()
+                        
+                        data = response.json()
+                        posts = data.get('data', {}).get('children', [])
+                        
+                        logger.info(f"Found {len(posts)} posts in r/{subreddit}")
+                        
+                        for post in posts:
+                            post_data = post.get('data', {})
+                            title = post_data.get('title', '')
+                            selftext = post_data.get('selftext', '')
+                            url_post = post_data.get('url', '')
+                            permalink = f"https://www.reddit.com{post_data.get('permalink', '')}"
+                            
+                            # Check for grey keywords
+                            combined = f"{title} {selftext}".lower()
+                            if any(kw in combined for kw in grey_keywords):
+                                results.append({
+                                    'source': f'Reddit r/{subreddit}',
+                                    'url': permalink,
+                                    'title': title,
+                                    'description': f"{selftext[:300]}... (Reddit post with {post_data.get('num_comments', 0)} comments)",
+                                    'raw_data': post_data
+                                })
+                                
+                    except Exception as e:
+                        logger.error(f"Error scraping r/{subreddit}: {e}")
+                        continue
+                
+                logger.info(f"Found {len(results)} grey skills on Reddit")
+                
+        except Exception as e:
+            logger.error(f"Reddit hunt error: {e}")
+            
+        return results
+    
+    async def hunt_4chan(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Hunt for AI skills on 4chan /g/ AI agent threads"""
+        results = []
+        try:
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+                headers = {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                }
+                
+                # Get /g/ catalog
+                response = await client.get('https://a.4cdn.org/g/catalog.json', headers=headers)
+                response.raise_for_status()
+                
+                catalog = response.json()
+                
+                # Find AI agent threads
+                ai_keywords = ['aag', 'ai agent', 'agent general', 'claude', 'gpt', 'perplexity', 
+                             'skill', 'automation', 'scraper', 'bot']
+                if query:
+                    ai_keywords.append(query.lower())
+                
+                for page in catalog:
+                    for thread in page.get('threads', []):
+                        subject = thread.get('sub', '').lower()
+                        comment = thread.get('com', '').lower()
+                        
+                        if any(kw in subject or kw in comment for kw in ai_keywords):
+                            thread_no = thread.get('no')
+                            results.append({
+                                'source': '4chan /g/',
+                                'url': f"https://boards.4chan.org/g/thread/{thread_no}",
+                                'title': thread.get('sub', f"/g/ thread #{thread_no}"),
+                                'description': f"{BeautifulSoup(thread.get('com', ''), 'html.parser').get_text()[:300]}... (4chan thread with {thread.get('replies', 0)} replies)",
+                                'raw_data': thread
+                            })
+                
+                logger.info(f"Found {len(results)} AI threads on 4chan /g/")
+                
+        except Exception as e:
+            logger.error(f"4chan hunt error: {e}")
+            
+        return results
+    
     async def extract_skill_with_ai(self, hunt_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Use AI to extract skill information and classify risk tier"""
         try:
@@ -420,6 +521,10 @@ Extract the AI skill and classify it. Return JSON only."""
             hunt_tasks.append(self.hunt_hackernews(request.query))
         if "github" in request.sources:
             hunt_tasks.append(self.hunt_github(request.query))
+        if "reddit" in request.sources:
+            hunt_tasks.append(self.hunt_reddit(request.query))
+        if "4chan" in request.sources:
+            hunt_tasks.append(self.hunt_4chan(request.query))
             
         # Gather all hunt results
         hunt_results = await asyncio.gather(*hunt_tasks, return_exceptions=True)
