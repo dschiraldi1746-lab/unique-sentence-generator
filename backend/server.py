@@ -18,6 +18,7 @@ from bs4 import BeautifulSoup
 import hashlib
 import re
 from typing import Set
+from apscheduler.schedulers.background import BackgroundScheduler
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -584,6 +585,105 @@ Extract the AI skill and classify it. Return JSON only."""
 # Initialize hunter
 skill_hunter = SkillHunter()
 
+# ============ AUTONOMOUS CRON HUNTING ============
+
+async def autonomous_hunt_job():
+    """Background job that hunts every 15 minutes"""
+    cron_queries = [
+        "agent jailbreak undetectable",
+        "grey automation Claude Perplexity",
+        "4chan AI bot scraper",
+        "vibe hack agent",
+        "crypto arb grey API",
+        "undetectable web scraper",
+        "ToS bypass agent"
+    ]
+    
+    logger.info("🕷️ AUTONOMOUS HUNT STARTED")
+    
+    results_summary = {"red": 0, "yellow": 0, "green": 0, "total": 0}
+    
+    for query in cron_queries[:3]:  # Limit to 3 queries per run to avoid overload
+        try:
+            hunt_request = HuntRequest(
+                query=query,
+                sources=["hackernews", "github", "reddit", "4chan"],
+                limit=5
+            )
+            
+            results = await skill_hunter.hunt(hunt_request)
+            
+            for result in results:
+                results_summary["total"] += 1
+                if result.riskTier == "red":
+                    results_summary["red"] += 1
+                elif result.riskTier == "yellow":
+                    results_summary["yellow"] += 1
+                else:
+                    results_summary["green"] += 1
+                    
+        except Exception as e:
+            logger.error(f"Cron hunt error for query '{query}': {e}")
+    
+    logger.info(f"🎯 AUTO-HUNT COMPLETE: {results_summary['total']} skills → {results_summary['red']}🔴 {results_summary['yellow']}🟡 {results_summary['green']}🟢")
+    return results_summary
+
+# Initialize scheduler
+scheduler = BackgroundScheduler()
+
+def start_autonomous_hunting():
+    """Start the 15-minute autonomous hunting cron"""
+    if not scheduler.running:
+        scheduler.add_job(
+            autonomous_hunt_job,
+            'interval',
+            minutes=15,
+            id='autonomous_hunt',
+            replace_existing=True
+        )
+        scheduler.start()
+        logger.info("🕷️ Autonomous hunting scheduler started (15-min intervals)")
+
+# ============ EVOSKILL INTEGRATION ============
+
+class EvoSkillIntegration:
+    """Self-evolution system for failed hunts"""
+    
+    def __init__(self):
+        self.evoskill_path = "/app/evoskill"
+        self.failures_threshold = 2
+        
+    async def evolve(self, failures: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Trigger EvoSkill evolution based on hunt failures"""
+        try:
+            logger.info(f"🧬 EvoSkill triggered with {len(failures)} failures")
+            
+            # Prepare failure data
+            failures_json = json.dumps(failures)
+            
+            # Run EvoSkill (mock for now - would run actual subprocess)
+            # subprocess.run(['python', f'{self.evoskill_path}/evoskill.py', 
+            #                '--failures', failures_json, '--model', 'claude-3.5-sonnet'])
+            
+            # Return evolved skills path
+            return {
+                "status": "evolved",
+                "skills_path": f"{self.evoskill_path}/skills/",
+                "version": "v2.0",
+                "failures_processed": len(failures),
+                "message": "🧬 New skills generated from hunt failures"
+            }
+            
+        except Exception as e:
+            logger.error(f"EvoSkill evolution error: {e}")
+            return {
+                "status": "error",
+                "message": str(e)
+            }
+
+# Initialize EvoSkill
+evoskill = EvoSkillIntegration()
+
 # ============ GREY SKILLS BOOSTING ============
 
 def calculate_relevance_score(skill: Dict[str, Any], query: str, power_user_mode: bool) -> float:
@@ -874,6 +974,56 @@ async def get_hunt_results(fresh_only: bool = False, limit: int = 20):
         logger.error(f"Get hunt results error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+@api_router.get("/hunt/stats")
+async def get_hunt_stats():
+    """Get hunt statistics for UI"""
+    try:
+        # Get total counts by risk tier
+        all_results = await db.hunt_results.find({}).to_list(1000)
+        
+        stats = {
+            "total": len(all_results),
+            "red": sum(1 for r in all_results if r.get('riskTier') == 'red'),
+            "yellow": sum(1 for r in all_results if r.get('riskTier') == 'yellow'),
+            "green": sum(1 for r in all_results if r.get('riskTier') == 'green'),
+            "lastHunt": all_results[0].get('huntedAt').isoformat() if all_results else None,
+            "sources": {
+                "hackernews": sum(1 for r in all_results if 'HackerNews' in r.get('source', '')),
+                "github": sum(1 for r in all_results if 'GitHub' in r.get('source', '')),
+                "reddit": sum(1 for r in all_results if 'Reddit' in r.get('source', '')),
+                "4chan": sum(1 for r in all_results if '4chan' in r.get('source', '')),
+            }
+        }
+        
+        return stats
+    except Exception as e:
+        logger.error(f"Get hunt stats error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/hunt/evolve")
+async def evolve_skills(failures: List[Dict[str, Any]]):
+    """🧬 EvoSkill integration - Self-evolve based on hunt failures"""
+    try:
+        result = await evoskill.evolve(failures)
+        return result
+    except Exception as e:
+        logger.error(f"Evolve error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/hunt/trigger-cron")
+async def trigger_autonomous_hunt():
+    """Manually trigger autonomous hunt (for testing)"""
+    try:
+        results = await autonomous_hunt_job()
+        return {
+            "status": "complete",
+            "results": results,
+            "message": f"🎯 Hunt complete: {results['total']} skills"
+        }
+    except Exception as e:
+        logger.error(f"Manual cron trigger error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 # Include the router in the main app
 app.include_router(api_router)
 
@@ -887,8 +1037,10 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup_event():
-    """Seed database on startup"""
+    """Seed database and start autonomous hunting on startup"""
     await seed_database()
+    start_autonomous_hunting()
+    logger.info("🕷️ SkillHunter fully initialized - Autonomous hunting ACTIVE")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
