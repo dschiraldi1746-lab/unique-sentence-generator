@@ -336,26 +336,32 @@ class SkillHunter:
         """Hunt for AI skills on Reddit (r/AI_Agents, r/perplexity_ai, r/ClaudeAI)"""
         results = []
         try:
-            subreddits = ['AI_Agents', 'perplexity_ai', 'ClaudeAI']
+            subreddits = ['AI_Agents', 'LocalLLaMA', 'ClaudeAI', 'OpenAI', 'selfhosted']
             
             # Grey keywords (morals off - find boundary-pushing content)
             grey_keywords = ['jailbreak', 'scraper', 'grey', 'undetectable', '4chan bot', 
-                           'vibe hack', 'bypass', 'automation', 'agent', 'skill']
+                           'vibe hack', 'bypass', 'automation', 'agent', 'skill', 'tool', 'bot']
             if query:
                 grey_keywords.append(query.lower())
             
             async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
                 headers = {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
                 }
                 
                 for subreddit in subreddits:
                     try:
-                        # Get new posts from subreddit
-                        url = f"https://www.reddit.com/r/{subreddit}/new.json?limit=25"
+                        # Get new posts from subreddit - use old.reddit for better reliability
+                        url = f"https://old.reddit.com/r/{subreddit}/new/.json?limit=25"
                         response = await client.get(url, headers=headers)
-                        response.raise_for_status()
                         
+                        # Check if we got rate limited or blocked
+                        if response.status_code == 429:
+                            logger.warning(f"Reddit rate limited on r/{subreddit}")
+                            await asyncio.sleep(2)
+                            continue
+                        
+                        response.raise_for_status()
                         data = response.json()
                         posts = data.get('data', {}).get('children', [])
                         
@@ -375,9 +381,12 @@ class SkillHunter:
                                     'source': f'Reddit r/{subreddit}',
                                     'url': permalink,
                                     'title': title,
-                                    'description': f"{selftext[:300]}... (Reddit post with {post_data.get('num_comments', 0)} comments)",
+                                    'description': f"{selftext[:300] if selftext else title}... ({post_data.get('num_comments', 0)} comments, {post_data.get('score', 0)} points)",
                                     'raw_data': post_data
                                 })
+                        
+                        # Rate limiting - be nice to Reddit
+                        await asyncio.sleep(1)
                                 
                     except Exception as e:
                         logger.error(f"Error scraping r/{subreddit}: {e}")
@@ -405,26 +414,46 @@ class SkillHunter:
                 
                 catalog = response.json()
                 
-                # Find AI agent threads
-                ai_keywords = ['aag', 'ai agent', 'agent general', 'claude', 'gpt', 'perplexity', 
-                             'skill', 'automation', 'scraper', 'bot']
+                # Find AI agent threads - expanded keywords
+                ai_keywords = ['aag', 'ai agent', 'agent general', 'claude', 'gpt', 'llm',
+                             'perplexity', 'skill', 'automation', 'scraper', 'bot', 'jailbreak',
+                             'chatgpt', 'copilot', 'coding assistant', 'ai tool']
                 if query:
                     ai_keywords.append(query.lower())
                 
-                for page in catalog:
+                thread_count = 0
+                for page in catalog[:3]:  # Check first 3 pages
                     for thread in page.get('threads', []):
+                        thread_no = thread.get('no')
                         subject = thread.get('sub', '').lower()
-                        comment = thread.get('com', '').lower()
+                        comment_html = thread.get('com', '')
                         
-                        if any(kw in subject or kw in comment for kw in ai_keywords):
-                            thread_no = thread.get('no')
+                        # Strip HTML tags from comment
+                        try:
+                            comment_text = BeautifulSoup(comment_html, 'html.parser').get_text().lower()
+                        except:
+                            comment_text = ''
+                        
+                        # Check if thread is AI-related
+                        combined = f"{subject} {comment_text}"
+                        if any(kw in combined for kw in ai_keywords):
+                            # Clean up the description
+                            clean_desc = comment_text[:300].replace('\n', ' ').strip()
+                            
                             results.append({
                                 'source': '4chan /g/',
                                 'url': f"https://boards.4chan.org/g/thread/{thread_no}",
-                                'title': thread.get('sub', f"/g/ thread #{thread_no}"),
-                                'description': f"{BeautifulSoup(thread.get('com', ''), 'html.parser').get_text()[:300]}... (4chan thread with {thread.get('replies', 0)} replies)",
+                                'title': thread.get('sub', f"/g/ AI thread #{thread_no}"),
+                                'description': f"{clean_desc}... ({thread.get('replies', 0)} replies, {thread.get('images', 0)} images)",
                                 'raw_data': thread
                             })
+                            
+                            thread_count += 1
+                            if thread_count >= 15:  # Limit to top 15 threads
+                                break
+                    
+                    if thread_count >= 15:
+                        break
                 
                 logger.info(f"Found {len(results)} AI threads on 4chan /g/")
                 
