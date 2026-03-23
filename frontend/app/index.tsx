@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -10,14 +10,16 @@ import {
   StatusBar,
   Dimensions,
   RefreshControl,
-  Modal,
+  Animated,
   Linking,
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView } from 'expo-blur';
 
 const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
-const SCREEN_WIDTH = Dimensions.get('window').width;
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 // ============ TYPES ============
 interface HuntResult {
@@ -29,13 +31,7 @@ interface HuntResult {
   extractedSkill: string;
   riskTier: string;
   huntedAt: string;
-  perplexityFormat?: {
-    name: string;
-    description: string;
-    source_url: string;
-    risk_level: string;
-    import_instructions: string;
-  };
+  perplexityFormat?: any;
 }
 
 interface RevenueData {
@@ -58,69 +54,33 @@ interface RevenueData {
 
 interface ResearchData {
   skill: string;
-  github_forks: Array<{
-    name: string;
-    url: string;
-    stars: number;
-    description: string;
-  }>;
-  reddit_threads: Array<{
-    title: string;
-    url: string;
-    subreddit: string;
-    score: number;
-  }>;
-  upgrade: {
-    version: string;
-    enhancements: string[];
-    upgraded_description: string;
-    grey_potential: string;
-    money_potential: string;
-  };
+  github_forks: Array<any>;
+  reddit_threads: Array<any>;
+  upgrade: any;
+  total_research_items: number;
 }
 
 interface DeployPackage {
-  skill: {
-    id: string;
-    title: string;
-    description: string;
-    url: string;
-    riskTier: string;
-    source: string;
-  };
-  perplexity_json: {
-    collection_name: string;
-    description: string;
-    source_url: string;
-    claude_prompt: string;
-    import_instructions: string;
-  };
-  grey_man_config: {
-    auto_run: boolean;
-    schedule: string;
-    revenue_tracking: boolean;
-  };
-  revenue_estimate: {
-    daily_avg: number;
-    monthly_estimate: number;
-    category: string;
-  };
+  skill: any;
+  perplexity_json: any;
+  grey_man_config: any;
+  revenue_estimate: any;
 }
 
-// ============ CATEGORY PILLS ============
-const CATEGORIES = [
-  { id: 'all', name: 'All', icon: 'apps', color: '#60a5fa' },
-  { id: 'red', name: 'Power', icon: 'flash', color: '#ef4444' },
-  { id: 'yellow', name: 'Experimental', icon: 'flask', color: '#f59e0b' },
-  { id: 'scrapers', name: 'Scrapers', icon: 'code-slash', color: '#8b5cf6' },
-  { id: 'crypto', name: 'Crypto', icon: 'logo-bitcoin', color: '#10b981' },
-  { id: 'automation', name: 'Automation', icon: 'cog', color: '#6366f1' },
+// ============ NEURAL CORE CATEGORIES ============
+const NEURAL_CATEGORIES = [
+  { id: 'all', name: 'All Skills', icon: 'grid-outline', gradient: ['#3b82f6', '#8b5cf6'] },
+  { id: 'red', name: 'Power $$$', icon: 'flash', gradient: ['#ef4444', '#f97316'] },
+  { id: 'yellow', name: 'Experimental', icon: 'flask', gradient: ['#f59e0b', '#eab308'] },
+  { id: 'money', name: 'Money Makers', icon: 'logo-bitcoin', gradient: ['#10b981', '#14b8a6'] },
+  { id: 'scrapers', name: 'Scrapers', icon: 'code-slash', gradient: ['#8b5cf6', '#a855f7'] },
+  { id: 'research', name: 'Research', icon: 'library', gradient: ['#06b6d4', '#0ea5e9'] },
 ];
 
 // ============ MAIN COMPONENT ============
-export default function WebSkillVacuumV2() {
-  // Tab state
-  const [activeTab, setActiveTab] = useState<'discover' | 'detail' | 'research' | 'deploy' | 'revenue'>('discover');
+export default function NeuralCoreV3() {
+  // Navigation state
+  const [activeLayer, setActiveLayer] = useState<'canvas' | 'detail' | 'deploy'>('canvas');
   
   // Data state
   const [skills, setSkills] = useState<HuntResult[]>([]);
@@ -132,14 +92,63 @@ export default function WebSkillVacuumV2() {
   const [stats, setStats] = useState<any>(null);
   
   // UI state
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [isHunting, setIsHunting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [huntQuery, setHuntQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [copiedText, setCopiedText] = useState<string | null>(null);
-  const [showDetailModal, setShowDetailModal] = useState(false);
+  const [showRevenuePanel, setShowRevenuePanel] = useState(false);
   
+  // Animation refs
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(50)).current;
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+  const revenueFlowAnim = useRef(new Animated.Value(0)).current;
+
+  // ============ ANIMATIONS ============
+  useEffect(() => {
+    // Entry animation
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.spring(slideAnim, {
+        toValue: 0,
+        tension: 50,
+        friction: 8,
+        useNativeDriver: true,
+      }),
+    ]).start();
+    
+    // Pulse animation for live indicator
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1.2,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+    
+    // Revenue flow animation
+    Animated.loop(
+      Animated.timing(revenueFlowAnim, {
+        toValue: 1,
+        duration: 3000,
+        useNativeDriver: true,
+      })
+    ).start();
+  }, []);
+
   // ============ LOAD DATA ============
   useEffect(() => {
     loadAllData();
@@ -157,7 +166,7 @@ export default function WebSkillVacuumV2() {
   
   const loadSkills = async () => {
     try {
-      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/hunt/results?limit=100`);
+      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/hunt/results?limit=150`);
       const data = await response.json();
       setSkills(data);
       setFilteredSkills(data);
@@ -191,7 +200,7 @@ export default function WebSkillVacuumV2() {
     await loadAllData();
     setRefreshing(false);
   }, []);
-  
+
   // ============ HUNT ============
   const handleHunt = async () => {
     if (!huntQuery.trim()) return;
@@ -203,8 +212,8 @@ export default function WebSkillVacuumV2() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query: huntQuery,
-          sources: ['hackernews', 'github', 'reddit', '4chan'],
-          limit: 30,
+          sources: ['hackernews', 'github', 'reddit', '4chan', 'twitter', 'arxiv', 'producthunt'],
+          limit: 50,
         }),
       });
       
@@ -219,64 +228,60 @@ export default function WebSkillVacuumV2() {
       setIsHunting(false);
     }
   };
-  
+
   // ============ FILTER ============
   const filterSkills = (category: string) => {
     setSelectedCategory(category);
     
     if (category === 'all') {
       setFilteredSkills(skills);
-    } else if (category === 'red' || category === 'yellow') {
-      setFilteredSkills(skills.filter(s => s.riskTier === category));
+    } else if (category === 'red') {
+      setFilteredSkills(skills.filter(s => s.riskTier === 'red'));
+    } else if (category === 'yellow') {
+      setFilteredSkills(skills.filter(s => s.riskTier === 'yellow'));
+    } else if (category === 'money') {
+      setFilteredSkills(skills.filter(s => 
+        s.riskTier === 'red' || 
+        s.title.toLowerCase().includes('trading') || 
+        s.title.toLowerCase().includes('money') ||
+        s.description.toLowerCase().includes('arb')
+      ));
     } else if (category === 'scrapers') {
       setFilteredSkills(skills.filter(s => 
         s.title.toLowerCase().includes('scraper') || 
-        s.description.toLowerCase().includes('scraper') ||
-        s.description.toLowerCase().includes('bot')
+        s.description.toLowerCase().includes('scraping') ||
+        s.description.toLowerCase().includes('crawler')
       ));
-    } else if (category === 'crypto') {
+    } else if (category === 'research') {
       setFilteredSkills(skills.filter(s => 
-        s.title.toLowerCase().includes('trading') || 
-        s.description.toLowerCase().includes('crypto') ||
-        s.description.toLowerCase().includes('money')
-      ));
-    } else if (category === 'automation') {
-      setFilteredSkills(skills.filter(s => 
-        s.title.toLowerCase().includes('automation') || 
-        s.description.toLowerCase().includes('workflow') ||
-        s.description.toLowerCase().includes('agent')
+        s.source.includes('arXiv') || 
+        s.title.toLowerCase().includes('research')
       ));
     }
   };
-  
+
   // ============ SKILL ACTIONS ============
-  const openSkillDetail = (skill: HuntResult) => {
+  const openSkillDetail = async (skill: HuntResult) => {
     setSelectedSkill(skill);
-    setActiveTab('detail');
-    loadResearch(skill.id);
-    loadDeployPackage(skill.id);
-  };
-  
-  const loadResearch = async (skillId: string) => {
+    setActiveLayer('detail');
+    
+    // Load research and deploy data
     try {
-      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/research/${skillId}`);
-      const data = await response.json();
-      setResearchData(data.research);
+      const [researchRes, deployRes] = await Promise.all([
+        fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/research/${skill.id}`),
+        fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/deploy/${skill.id}`),
+      ]);
+      
+      const researchJson = await researchRes.json();
+      const deployJson = await deployRes.json();
+      
+      setResearchData(researchJson.research);
+      setDeployPackage(deployJson);
     } catch (error) {
-      console.error('Error loading research:', error);
+      console.error('Error loading skill data:', error);
     }
   };
-  
-  const loadDeployPackage = async (skillId: string) => {
-    try {
-      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/deploy/${skillId}`);
-      const data = await response.json();
-      setDeployPackage(data);
-    } catch (error) {
-      console.error('Error loading deploy package:', error);
-    }
-  };
-  
+
   // ============ CLIPBOARD ============
   const copyToClipboard = async (text: string, label: string) => {
     try {
@@ -289,18 +294,18 @@ export default function WebSkillVacuumV2() {
       console.error('Copy error:', error);
     }
   };
-  
+
   const openURL = (url: string) => {
     Linking.openURL(url);
   };
-  
+
   // ============ HELPERS ============
-  const getRiskColor = (tier: string) => {
+  const getRiskGradient = (tier: string): string[] => {
     switch (tier) {
-      case 'red': return '#ef4444';
-      case 'yellow': return '#f59e0b';
-      case 'green': return '#10b981';
-      default: return '#6b7280';
+      case 'red': return ['#ef4444', '#dc2626'];
+      case 'yellow': return ['#f59e0b', '#d97706'];
+      case 'green': return ['#10b981', '#059669'];
+      default: return ['#6b7280', '#4b5563'];
     }
   };
   
@@ -315,97 +320,181 @@ export default function WebSkillVacuumV2() {
   
   const getRiskLabel = (tier: string) => {
     switch (tier) {
-      case 'red': return 'Power User';
-      case 'yellow': return 'Experimental';
-      case 'green': return 'Vanilla';
-      default: return 'Unknown';
+      case 'red': return 'POWER';
+      case 'yellow': return 'EXPERIMENTAL';
+      case 'green': return 'VANILLA';
+      default: return 'UNKNOWN';
     }
   };
 
-  // ============ RENDER DISCOVER TAB ============
-  const renderDiscoverTab = () => (
-    <View style={styles.tabContent}>
-      {/* Header with Stats */}
-      <View style={styles.discoverHeader}>
-        <View style={styles.headerTitleRow}>
-          <Text style={styles.headerTitle}>🕷️ WebSkillVacuum</Text>
-          <Text style={styles.versionBadge}>v2.0</Text>
-        </View>
-        <Text style={styles.headerSubtitle}>
-          {stats?.total || 0} skills hunted • ${revenueData?.total_daily_revenue?.toFixed(0) || 0}/day potential
-        </Text>
-      </View>
-      
-      {/* Hunt Input */}
-      <View style={styles.huntRow}>
+  // ============ RENDER NEURAL CANVAS ============
+  const renderNeuralCanvas = () => (
+    <View style={styles.canvasContainer}>
+      {/* Hero Header with Revenue */}
+      <Animated.View 
+        style={[
+          styles.heroHeader,
+          {
+            opacity: fadeAnim,
+            transform: [{ translateY: slideAnim }],
+          }
+        ]}
+      >
+        <LinearGradient
+          colors={['rgba(15, 23, 42, 0.95)', 'rgba(30, 41, 59, 0.9)']}
+          style={styles.heroGradient}
+        >
+          <View style={styles.heroTitleRow}>
+            <View style={styles.heroLeft}>
+              <Text style={styles.heroTitle}>🧠 Neural Core</Text>
+              <View style={styles.versionBadge}>
+                <Text style={styles.versionText}>v3.0</Text>
+              </View>
+            </View>
+            <TouchableOpacity 
+              style={styles.revenueChip}
+              onPress={() => setShowRevenuePanel(!showRevenuePanel)}
+            >
+              <Animated.View style={[styles.liveDot, { transform: [{ scale: pulseAnim }] }]} />
+              <Text style={styles.revenueChipText}>
+                💰 ${revenueData?.total_daily_revenue?.toFixed(0) || 0}/day
+              </Text>
+            </TouchableOpacity>
+          </View>
+          
+          <Text style={styles.heroSubtitle}>
+            {stats?.total || 0} skills • 7 platforms • Autonomous hunting
+          </Text>
+        </LinearGradient>
+      </Animated.View>
+
+      {/* Revenue Panel (Expandable) */}
+      {showRevenuePanel && revenueData && (
+        <Animated.View style={styles.revenuePanel}>
+          <LinearGradient
+            colors={['rgba(16, 185, 129, 0.15)', 'rgba(6, 78, 59, 0.2)']}
+            style={styles.revenuePanelGradient}
+          >
+            <View style={styles.revenueBigNumbers}>
+              <View style={styles.revenueNumberItem}>
+                <Text style={styles.revenueNumberBig}>${revenueData.total_daily_revenue.toFixed(0)}</Text>
+                <Text style={styles.revenueNumberLabel}>Daily</Text>
+              </View>
+              <View style={styles.revenueNumberDivider} />
+              <View style={styles.revenueNumberItem}>
+                <Text style={styles.revenueNumberBig}>${revenueData.total_monthly_revenue.toFixed(0)}</Text>
+                <Text style={styles.revenueNumberLabel}>Monthly</Text>
+              </View>
+              <View style={styles.revenueNumberDivider} />
+              <View style={styles.revenueNumberItem}>
+                <Text style={styles.revenueNumberBig}>${revenueData.total_yearly_revenue.toFixed(0)}</Text>
+                <Text style={styles.revenueNumberLabel}>Yearly</Text>
+              </View>
+            </View>
+            
+            <View style={styles.revenueTiers}>
+              <View style={styles.revenueTierItem}>
+                <View style={[styles.tierIndicator, { backgroundColor: '#ef4444' }]} />
+                <Text style={styles.tierLabel}>Power</Text>
+                <Text style={styles.tierValue}>${revenueData.breakdown.red.daily}/day</Text>
+              </View>
+              <View style={styles.revenueTierItem}>
+                <View style={[styles.tierIndicator, { backgroundColor: '#f59e0b' }]} />
+                <Text style={styles.tierLabel}>Experimental</Text>
+                <Text style={styles.tierValue}>${revenueData.breakdown.yellow.daily}/day</Text>
+              </View>
+              <View style={styles.revenueTierItem}>
+                <View style={[styles.tierIndicator, { backgroundColor: '#10b981' }]} />
+                <Text style={styles.tierLabel}>Vanilla</Text>
+                <Text style={styles.tierValue}>${revenueData.breakdown.green.daily}/day</Text>
+              </View>
+            </View>
+          </LinearGradient>
+        </Animated.View>
+      )}
+
+      {/* Hunt Input - Glassmorphism */}
+      <View style={styles.huntContainer}>
         <View style={styles.huntInputWrapper}>
-          <Ionicons name="flash" size={20} color="#ef4444" />
+          <Ionicons name="flash" size={22} color="#ef4444" />
           <TextInput
             style={styles.huntInput}
-            placeholder="Hunt: scraper | jailbreak | automation"
-            placeholderTextColor="#6b7280"
+            placeholder="Hunt: scraper | jailbreak | crypto arb"
+            placeholderTextColor="rgba(255,255,255,0.4)"
             value={huntQuery}
             onChangeText={setHuntQuery}
             onSubmitEditing={handleHunt}
           />
+          {isHunting && <ActivityIndicator size="small" color="#ef4444" />}
         </View>
         <TouchableOpacity
           style={[styles.huntButton, isHunting && styles.huntButtonActive]}
           onPress={handleHunt}
           disabled={isHunting}
         >
-          {isHunting ? (
-            <ActivityIndicator size="small" color="#fff" />
-          ) : (
-            <Text style={styles.huntButtonText}>Hunt</Text>
-          )}
+          <LinearGradient
+            colors={isHunting ? ['#7f1d1d', '#991b1b'] : ['#ef4444', '#dc2626']}
+            style={styles.huntButtonGradient}
+          >
+            <Text style={styles.huntButtonText}>{isHunting ? '...' : 'Hunt'}</Text>
+          </LinearGradient>
         </TouchableOpacity>
       </View>
-      
-      {/* Category Pills */}
+
+      {/* Category Pills - Horizontal Scroll */}
       <ScrollView 
         horizontal 
         showsHorizontalScrollIndicator={false}
         style={styles.categoryScroll}
         contentContainerStyle={styles.categoryContainer}
       >
-        {CATEGORIES.map((cat) => (
+        {NEURAL_CATEGORIES.map((cat) => (
           <TouchableOpacity
             key={cat.id}
-            style={[
-              styles.categoryPill,
-              selectedCategory === cat.id && { backgroundColor: cat.color }
-            ]}
             onPress={() => filterSkills(cat.id)}
+            activeOpacity={0.7}
           >
-            <Ionicons 
-              name={cat.icon as any} 
-              size={16} 
-              color={selectedCategory === cat.id ? '#fff' : cat.color} 
-            />
-            <Text style={[
-              styles.categoryText,
-              selectedCategory === cat.id && { color: '#fff' }
-            ]}>
-              {cat.name}
-            </Text>
+            <LinearGradient
+              colors={selectedCategory === cat.id ? cat.gradient : ['rgba(31,41,55,0.6)', 'rgba(31,41,55,0.4)']}
+              style={[
+                styles.categoryPill,
+                selectedCategory === cat.id && styles.categoryPillActive,
+              ]}
+            >
+              <Ionicons 
+                name={cat.icon as any} 
+                size={16} 
+                color={selectedCategory === cat.id ? '#fff' : 'rgba(255,255,255,0.6)'} 
+              />
+              <Text style={[
+                styles.categoryText,
+                selectedCategory === cat.id && styles.categoryTextActive,
+              ]}>
+                {cat.name}
+              </Text>
+            </LinearGradient>
           </TouchableOpacity>
         ))}
       </ScrollView>
-      
-      {/* Hunting Indicator */}
+
+      {/* Hunting Banner */}
       {isHunting && (
         <View style={styles.huntingBanner}>
-          <View style={styles.huntingDot} />
-          <Text style={styles.huntingText}>
-            🟢 HUNTING: HackerNews • GitHub • Reddit • 4chan
-          </Text>
+          <LinearGradient
+            colors={['rgba(16, 185, 129, 0.2)', 'rgba(5, 150, 105, 0.15)']}
+            style={styles.huntingBannerGradient}
+          >
+            <Animated.View style={[styles.huntingDotLive, { transform: [{ scale: pulseAnim }] }]} />
+            <Text style={styles.huntingText}>
+              🕷️ HUNTING: HN • GitHub • Reddit • 4chan • X • arXiv • ProductHunt
+            </Text>
+          </LinearGradient>
         </View>
       )}
-      
-      {/* Skills Feed */}
+
+      {/* Neural Skills Grid */}
       <ScrollView
-        style={styles.skillsFeed}
+        style={styles.skillsGrid}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -415,575 +504,292 @@ export default function WebSkillVacuumV2() {
           />
         }
       >
-        <View style={styles.feedHeader}>
-          <Text style={styles.feedTitle}>
-            🎯 {filteredSkills.length} Skills
+        <View style={styles.gridHeader}>
+          <Text style={styles.gridTitle}>
+            🎯 {filteredSkills.length} Neural Skills
           </Text>
-          <Text style={styles.feedSubtitle}>Tap for details & deploy</Text>
+          <Text style={styles.gridSubtitle}>Tap to deploy • Swipe to explore</Text>
         </View>
         
-        {filteredSkills.map((skill) => (
-          <TouchableOpacity
-            key={skill.id}
-            style={styles.skillCard}
-            onPress={() => openSkillDetail(skill)}
-            activeOpacity={0.7}
-          >
-            <View style={styles.skillCardHeader}>
-              <View style={[styles.riskBadge, { backgroundColor: getRiskColor(skill.riskTier) }]}>
-                <Text style={styles.riskBadgeText}>
-                  {getRiskEmoji(skill.riskTier)} {getRiskLabel(skill.riskTier)}
-                </Text>
-              </View>
-              <Text style={styles.sourceTag}>{skill.source}</Text>
-            </View>
-            
-            <Text style={styles.skillTitle} numberOfLines={2}>{skill.title}</Text>
-            <Text style={styles.skillDesc} numberOfLines={2}>{skill.description}</Text>
-            
-            <View style={styles.skillFooter}>
-              <View style={styles.skillMeta}>
-                <Ionicons name="time-outline" size={14} color="#6b7280" />
-                <Text style={styles.skillMetaText}>
-                  {new Date(skill.huntedAt).toLocaleDateString()}
-                </Text>
-              </View>
-              <View style={styles.viewDetailButton}>
-                <Text style={styles.viewDetailText}>Deploy →</Text>
-              </View>
-            </View>
-          </TouchableOpacity>
-        ))}
-        
-        <View style={styles.feedBottom} />
-      </ScrollView>
-    </View>
-  );
-  
-  // ============ RENDER DETAIL TAB ============
-  const renderDetailTab = () => {
-    if (!selectedSkill) {
-      return (
-        <View style={styles.emptyState}>
-          <Ionicons name="document-outline" size={64} color="#374151" />
-          <Text style={styles.emptyTitle}>No skill selected</Text>
-          <Text style={styles.emptyHint}>Select a skill from Discover to view details</Text>
-        </View>
-      );
-    }
-    
-    return (
-      <ScrollView style={styles.tabContent} showsVerticalScrollIndicator={false}>
-        {/* Skill Header */}
-        <View style={styles.detailHeader}>
-          <View style={[styles.largeBadge, { backgroundColor: getRiskColor(selectedSkill.riskTier) }]}>
-            <Text style={styles.largeBadgeText}>
-              {getRiskEmoji(selectedSkill.riskTier)} {getRiskLabel(selectedSkill.riskTier)}
-            </Text>
-          </View>
-          <Text style={styles.detailSource}>{selectedSkill.source}</Text>
-        </View>
-        
-        <Text style={styles.detailTitle}>{selectedSkill.title}</Text>
-        <Text style={styles.detailDesc}>{selectedSkill.description}</Text>
-        
-        {/* Revenue Estimate */}
-        {deployPackage?.revenue_estimate && (
-          <View style={styles.revenueCard}>
-            <Text style={styles.cardTitle}>💰 Revenue Potential</Text>
-            <View style={styles.revenueRow}>
-              <View style={styles.revenueItem}>
-                <Text style={styles.revenueValue}>${deployPackage.revenue_estimate.daily_avg}</Text>
-                <Text style={styles.revenueLabel}>Per Day</Text>
-              </View>
-              <View style={styles.revenueItem}>
-                <Text style={styles.revenueValue}>${deployPackage.revenue_estimate.monthly_estimate}</Text>
-                <Text style={styles.revenueLabel}>Per Month</Text>
-              </View>
-              <View style={styles.revenueItem}>
-                <Text style={styles.revenueCat}>{deployPackage.revenue_estimate.category}</Text>
-                <Text style={styles.revenueLabel}>Category</Text>
-              </View>
-            </View>
-          </View>
-        )}
-        
-        {/* Perplexity JSON Export */}
-        {deployPackage?.perplexity_json && (
-          <View style={styles.exportCard}>
-            <Text style={styles.cardTitle}>📋 Perplexity Collection JSON</Text>
-            <View style={styles.codeBlock}>
-              <Text style={styles.codeText}>
-                {JSON.stringify(deployPackage.perplexity_json, null, 2)}
-              </Text>
-            </View>
+        <View style={styles.gridContainer}>
+          {filteredSkills.map((skill, index) => (
             <TouchableOpacity
-              style={styles.copyButton}
-              onPress={() => copyToClipboard(
-                JSON.stringify(deployPackage.perplexity_json, null, 2),
-                'perplexity'
-              )}
+              key={skill.id}
+              style={styles.neuralCard}
+              onPress={() => openSkillDetail(skill)}
+              activeOpacity={0.8}
             >
-              <Ionicons 
-                name={copiedText === 'perplexity' ? 'checkmark' : 'copy-outline'} 
-                size={18} 
-                color="#60a5fa" 
-              />
-              <Text style={styles.copyButtonText}>
-                {copiedText === 'perplexity' ? 'Copied!' : 'Copy Full JSON'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
-        
-        {/* Claude Prompt */}
-        {deployPackage?.perplexity_json?.claude_prompt && (
-          <View style={styles.exportCard}>
-            <Text style={styles.cardTitle}>🤖 Claude Code Prompt</Text>
-            <View style={styles.codeBlock}>
-              <Text style={styles.codeText}>
-                {deployPackage.perplexity_json.claude_prompt}
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={styles.copyButton}
-              onPress={() => copyToClipboard(
-                deployPackage.perplexity_json.claude_prompt,
-                'claude'
-              )}
-            >
-              <Ionicons 
-                name={copiedText === 'claude' ? 'checkmark' : 'copy-outline'} 
-                size={18} 
-                color="#60a5fa" 
-              />
-              <Text style={styles.copyButtonText}>
-                {copiedText === 'claude' ? 'Copied!' : 'Copy Claude Prompt'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
-        
-        {/* Open Source URL */}
-        <TouchableOpacity
-          style={styles.openUrlButton}
-          onPress={() => openURL(selectedSkill.url)}
-        >
-          <Ionicons name="open-outline" size={20} color="#fff" />
-          <Text style={styles.openUrlText}>Open Source URL</Text>
-        </TouchableOpacity>
-        
-        <View style={styles.feedBottom} />
-      </ScrollView>
-    );
-  };
-  
-  // ============ RENDER RESEARCH TAB ============
-  const renderResearchTab = () => {
-    if (!selectedSkill || !researchData) {
-      return (
-        <View style={styles.emptyState}>
-          <Ionicons name="flask-outline" size={64} color="#374151" />
-          <Text style={styles.emptyTitle}>No research data</Text>
-          <Text style={styles.emptyHint}>Select a skill to see related forks & threads</Text>
-        </View>
-      );
-    }
-    
-    return (
-      <ScrollView style={styles.tabContent} showsVerticalScrollIndicator={false}>
-        <View style={styles.researchHeader}>
-          <Text style={styles.researchTitle}>🔬 Research: {researchData.skill}</Text>
-          <Text style={styles.researchSubtitle}>
-            {researchData.github_forks.length + researchData.reddit_threads.length} items found
-          </Text>
-        </View>
-        
-        {/* GitHub Forks */}
-        <View style={styles.researchSection}>
-          <Text style={styles.sectionTitle}>📁 GitHub Forks & Related</Text>
-          {researchData.github_forks.length > 0 ? (
-            researchData.github_forks.map((fork, idx) => (
-              <TouchableOpacity
-                key={idx}
-                style={styles.researchItem}
-                onPress={() => openURL(fork.url)}
+              <LinearGradient
+                colors={['rgba(31, 41, 55, 0.9)', 'rgba(17, 24, 39, 0.95)']}
+                style={styles.neuralCardGradient}
               >
-                <View style={styles.researchItemHeader}>
-                  <Ionicons name="logo-github" size={18} color="#60a5fa" />
-                  <Text style={styles.researchItemTitle}>{fork.name}</Text>
+                {/* Risk Badge */}
+                <View style={styles.cardBadgeRow}>
+                  <LinearGradient
+                    colors={getRiskGradient(skill.riskTier)}
+                    style={styles.riskBadgeGradient}
+                  >
+                    <Text style={styles.riskBadgeText}>
+                      {getRiskEmoji(skill.riskTier)} {getRiskLabel(skill.riskTier)}
+                    </Text>
+                  </LinearGradient>
+                  <Text style={styles.sourceTag}>{skill.source.split(' ')[0]}</Text>
                 </View>
-                <Text style={styles.researchItemDesc} numberOfLines={2}>{fork.description}</Text>
-                <View style={styles.researchItemMeta}>
-                  <Text style={styles.starCount}>⭐ {fork.stars}</Text>
+                
+                {/* Title */}
+                <Text style={styles.cardTitle} numberOfLines={2}>
+                  {skill.title}
+                </Text>
+                
+                {/* Description */}
+                <Text style={styles.cardDesc} numberOfLines={2}>
+                  {skill.description}
+                </Text>
+                
+                {/* Footer */}
+                <View style={styles.cardFooter}>
+                  <Text style={styles.cardDate}>
+                    {new Date(skill.huntedAt).toLocaleDateString()}
+                  </Text>
+                  <View style={styles.deployMiniButton}>
+                    <Ionicons name="rocket-outline" size={14} color="#60a5fa" />
+                    <Text style={styles.deployMiniText}>Deploy</Text>
+                  </View>
                 </View>
-              </TouchableOpacity>
-            ))
-          ) : (
-            <Text style={styles.noResults}>No GitHub forks found</Text>
-          )}
-        </View>
-        
-        {/* Reddit Threads */}
-        <View style={styles.researchSection}>
-          <Text style={styles.sectionTitle}>💬 Reddit Discussions</Text>
-          {researchData.reddit_threads.length > 0 ? (
-            researchData.reddit_threads.map((thread, idx) => (
-              <TouchableOpacity
-                key={idx}
-                style={styles.researchItem}
-                onPress={() => openURL(thread.url)}
-              >
-                <View style={styles.researchItemHeader}>
-                  <Ionicons name="logo-reddit" size={18} color="#ff4500" />
-                  <Text style={styles.researchItemSubreddit}>r/{thread.subreddit}</Text>
-                </View>
-                <Text style={styles.researchItemTitle}>{thread.title}</Text>
-                <View style={styles.researchItemMeta}>
-                  <Text style={styles.scoreCount}>▲ {thread.score}</Text>
-                </View>
-              </TouchableOpacity>
-            ))
-          ) : (
-            <Text style={styles.noResults}>No Reddit threads found</Text>
-          )}
-        </View>
-        
-        {/* EvoSkill Upgrade */}
-        {researchData.upgrade && (
-          <View style={styles.upgradeCard}>
-            <Text style={styles.sectionTitle}>🧬 EvoSkill {researchData.upgrade.version}</Text>
-            <Text style={styles.upgradeDesc}>{researchData.upgrade.upgraded_description}</Text>
-            
-            <Text style={styles.upgradeSubtitle}>Enhancements:</Text>
-            {researchData.upgrade.enhancements.map((e, idx) => (
-              <View key={idx} style={styles.enhancementItem}>
-                <Ionicons name="checkmark-circle" size={16} color="#10b981" />
-                <Text style={styles.enhancementText}>{e}</Text>
-              </View>
-            ))}
-            
-            <View style={styles.upgradeStats}>
-              <View style={styles.upgradeStat}>
-                <Text style={styles.upgradeStatLabel}>Grey Potential</Text>
-                <Text style={styles.upgradeStatValue}>{researchData.upgrade.grey_potential}</Text>
-              </View>
-              <View style={styles.upgradeStat}>
-                <Text style={styles.upgradeStatLabel}>Money Potential</Text>
-                <Text style={styles.upgradeStatValue}>{researchData.upgrade.money_potential}</Text>
-              </View>
-            </View>
-          </View>
-        )}
-        
-        <View style={styles.feedBottom} />
-      </ScrollView>
-    );
-  };
-  
-  // ============ RENDER DEPLOY TAB ============
-  const renderDeployTab = () => {
-    if (!selectedSkill || !deployPackage) {
-      return (
-        <View style={styles.emptyState}>
-          <Ionicons name="rocket-outline" size={64} color="#374151" />
-          <Text style={styles.emptyTitle}>No deploy package</Text>
-          <Text style={styles.emptyHint}>Select a skill to generate deploy config</Text>
-        </View>
-      );
-    }
-    
-    return (
-      <ScrollView style={styles.tabContent} showsVerticalScrollIndicator={false}>
-        <View style={styles.deployHeader}>
-          <Text style={styles.deployTitle}>🚀 Deploy: {deployPackage.skill.title}</Text>
-          <View style={[styles.deployBadge, { backgroundColor: getRiskColor(deployPackage.skill.riskTier) }]}>
-            <Text style={styles.deployBadgeText}>
-              {getRiskEmoji(deployPackage.skill.riskTier)} {getRiskLabel(deployPackage.skill.riskTier)}
-            </Text>
-          </View>
-        </View>
-        
-        {/* Grey Man Config */}
-        <View style={styles.configCard}>
-          <Text style={styles.cardTitle}>⚙️ Grey Man Runtime Config</Text>
-          
-          <View style={styles.configRow}>
-            <Text style={styles.configLabel}>Auto-Run</Text>
-            <Text style={[
-              styles.configValue, 
-              deployPackage.grey_man_config.auto_run && { color: '#10b981' }
-            ]}>
-              {deployPackage.grey_man_config.auto_run ? 'ENABLED' : 'DISABLED'}
-            </Text>
-          </View>
-          
-          <View style={styles.configRow}>
-            <Text style={styles.configLabel}>Schedule</Text>
-            <Text style={styles.configValue}>{deployPackage.grey_man_config.schedule}</Text>
-          </View>
-          
-          <View style={styles.configRow}>
-            <Text style={styles.configLabel}>Revenue Tracking</Text>
-            <Text style={[
-              styles.configValue, 
-              deployPackage.grey_man_config.revenue_tracking && { color: '#10b981' }
-            ]}>
-              {deployPackage.grey_man_config.revenue_tracking ? 'ON' : 'OFF'}
-            </Text>
-          </View>
-        </View>
-        
-        {/* Revenue Estimate */}
-        <View style={styles.revenueEstCard}>
-          <Text style={styles.cardTitle}>💰 Revenue Estimate</Text>
-          <Text style={styles.bigRevenue}>${deployPackage.revenue_estimate.daily_avg}/day</Text>
-          <Text style={styles.monthlyRevenue}>
-            ${deployPackage.revenue_estimate.monthly_estimate}/month potential
-          </Text>
-          <Text style={styles.categoryLabel}>{deployPackage.revenue_estimate.category}</Text>
-        </View>
-        
-        {/* Deploy Instructions */}
-        <View style={styles.instructionsCard}>
-          <Text style={styles.cardTitle}>📋 Deploy Instructions</Text>
-          <View style={styles.instructionStep}>
-            <View style={styles.stepNumber}><Text style={styles.stepNumberText}>1</Text></View>
-            <Text style={styles.stepText}>Copy Perplexity JSON from Detail tab</Text>
-          </View>
-          <View style={styles.instructionStep}>
-            <View style={styles.stepNumber}><Text style={styles.stepNumberText}>2</Text></View>
-            <Text style={styles.stepText}>Create Perplexity Collection</Text>
-          </View>
-          <View style={styles.instructionStep}>
-            <View style={styles.stepNumber}><Text style={styles.stepNumberText}>3</Text></View>
-            <Text style={styles.stepText}>Copy Claude prompt for implementation</Text>
-          </View>
-          <View style={styles.instructionStep}>
-            <View style={styles.stepNumber}><Text style={styles.stepNumberText}>4</Text></View>
-            <Text style={styles.stepText}>Deploy with Grey Man runtime</Text>
-          </View>
-        </View>
-        
-        {/* Deploy Button */}
-        <TouchableOpacity
-          style={styles.deployButton}
-          onPress={() => {
-            copyToClipboard(JSON.stringify(deployPackage, null, 2), 'deploy');
-          }}
-        >
-          <Ionicons name="cloud-upload-outline" size={24} color="#fff" />
-          <Text style={styles.deployButtonText}>
-            {copiedText === 'deploy' ? '✓ Copied Full Package!' : 'Copy Full Deploy Package'}
-          </Text>
-        </TouchableOpacity>
-        
-        <View style={styles.feedBottom} />
-      </ScrollView>
-    );
-  };
-  
-  // ============ RENDER REVENUE TAB ============
-  const renderRevenueTab = () => {
-    if (!revenueData) {
-      return (
-        <View style={styles.emptyState}>
-          <ActivityIndicator size="large" color="#60a5fa" />
-          <Text style={styles.emptyTitle}>Loading revenue data...</Text>
-        </View>
-      );
-    }
-    
-    return (
-      <ScrollView style={styles.tabContent} showsVerticalScrollIndicator={false}>
-        <View style={styles.revenueHeader}>
-          <Text style={styles.revenueHeaderTitle}>💰 Revenue Dashboard</Text>
-          <Text style={styles.revenueHeaderSubtitle}>
-            Portfolio potential from {revenueData.total_skills} skills
-          </Text>
-        </View>
-        
-        {/* Big Numbers */}
-        <View style={styles.bigNumbersCard}>
-          <View style={styles.bigNumberItem}>
-            <Text style={styles.bigNumber}>${revenueData.total_daily_revenue.toFixed(0)}</Text>
-            <Text style={styles.bigNumberLabel}>Per Day</Text>
-          </View>
-          <View style={styles.bigNumberDivider} />
-          <View style={styles.bigNumberItem}>
-            <Text style={styles.bigNumber}>${revenueData.total_monthly_revenue.toFixed(0)}</Text>
-            <Text style={styles.bigNumberLabel}>Per Month</Text>
-          </View>
-          <View style={styles.bigNumberDivider} />
-          <View style={styles.bigNumberItem}>
-            <Text style={styles.bigNumber}>${revenueData.total_yearly_revenue.toFixed(0)}</Text>
-            <Text style={styles.bigNumberLabel}>Per Year</Text>
-          </View>
-        </View>
-        
-        {/* Breakdown by Tier */}
-        <View style={styles.breakdownCard}>
-          <Text style={styles.cardTitle}>📊 Revenue by Tier</Text>
-          
-          <View style={styles.breakdownRow}>
-            <View style={styles.breakdownLeft}>
-              <View style={[styles.tierDot, { backgroundColor: '#ef4444' }]} />
-              <Text style={styles.breakdownTierName}>🔴 Power User</Text>
-            </View>
-            <View style={styles.breakdownRight}>
-              <Text style={styles.breakdownCount}>{revenueData.breakdown.red.count} skills</Text>
-              <Text style={styles.breakdownValue}>${revenueData.breakdown.red.daily}/day</Text>
-            </View>
-          </View>
-          
-          <View style={styles.breakdownRow}>
-            <View style={styles.breakdownLeft}>
-              <View style={[styles.tierDot, { backgroundColor: '#f59e0b' }]} />
-              <Text style={styles.breakdownTierName}>🟡 Experimental</Text>
-            </View>
-            <View style={styles.breakdownRight}>
-              <Text style={styles.breakdownCount}>{revenueData.breakdown.yellow.count} skills</Text>
-              <Text style={styles.breakdownValue}>${revenueData.breakdown.yellow.daily}/day</Text>
-            </View>
-          </View>
-          
-          <View style={styles.breakdownRow}>
-            <View style={styles.breakdownLeft}>
-              <View style={[styles.tierDot, { backgroundColor: '#10b981' }]} />
-              <Text style={styles.breakdownTierName}>🟢 Vanilla</Text>
-            </View>
-            <View style={styles.breakdownRight}>
-              <Text style={styles.breakdownCount}>{revenueData.breakdown.green.count} skills</Text>
-              <Text style={styles.breakdownValue}>${revenueData.breakdown.green.daily}/day</Text>
-            </View>
-          </View>
-        </View>
-        
-        {/* Top Earners */}
-        <View style={styles.topEarnersCard}>
-          <Text style={styles.cardTitle}>🏆 Top 5 Earners</Text>
-          {revenueData.top_earners.map((earner, idx) => (
-            <View key={idx} style={styles.earnerRow}>
-              <Text style={styles.earnerRank}>#{idx + 1}</Text>
-              <View style={styles.earnerInfo}>
-                <Text style={styles.earnerName} numberOfLines={1}>{earner.skill_name}</Text>
-                <Text style={styles.earnerCategory}>{earner.category}</Text>
-              </View>
-              <View style={styles.earnerValue}>
-                <Text style={styles.earnerDailyValue}>${earner.daily_avg}/day</Text>
-                <View style={[styles.earnerTierBadge, { backgroundColor: getRiskColor(earner.tier) }]}>
-                  <Text style={styles.earnerTierText}>{getRiskEmoji(earner.tier)}</Text>
-                </View>
-              </View>
-            </View>
+              </LinearGradient>
+            </TouchableOpacity>
           ))}
         </View>
         
-        <View style={styles.feedBottom} />
+        <View style={styles.gridBottom} />
       </ScrollView>
+    </View>
+  );
+
+  // ============ RENDER DETAIL LAYER ============
+  const renderDetailLayer = () => {
+    if (!selectedSkill) return null;
+    
+    return (
+      <View style={styles.detailContainer}>
+        {/* Back Button */}
+        <TouchableOpacity 
+          style={styles.backButton}
+          onPress={() => setActiveLayer('canvas')}
+        >
+          <Ionicons name="arrow-back" size={24} color="#fff" />
+          <Text style={styles.backText}>Back to Canvas</Text>
+        </TouchableOpacity>
+        
+        <ScrollView 
+          style={styles.detailScroll}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Skill Header */}
+          <View style={styles.detailHeader}>
+            <LinearGradient
+              colors={getRiskGradient(selectedSkill.riskTier)}
+              style={styles.detailRiskBadge}
+            >
+              <Text style={styles.detailRiskText}>
+                {getRiskEmoji(selectedSkill.riskTier)} {getRiskLabel(selectedSkill.riskTier)}
+              </Text>
+            </LinearGradient>
+            <Text style={styles.detailSource}>{selectedSkill.source}</Text>
+          </View>
+          
+          <Text style={styles.detailTitle}>{selectedSkill.title}</Text>
+          <Text style={styles.detailDesc}>{selectedSkill.description}</Text>
+          
+          {/* Revenue Card */}
+          {deployPackage?.revenue_estimate && (
+            <View style={styles.revenueCard}>
+              <LinearGradient
+                colors={['rgba(16, 185, 129, 0.15)', 'rgba(6, 78, 59, 0.1)']}
+                style={styles.revenueCardGradient}
+              >
+                <Text style={styles.cardSectionTitle}>💰 Revenue Potential</Text>
+                <View style={styles.revenueRow}>
+                  <View style={styles.revenueItem}>
+                    <Text style={styles.revenueValue}>${deployPackage.revenue_estimate.daily_avg}</Text>
+                    <Text style={styles.revenueLabel}>Per Day</Text>
+                  </View>
+                  <View style={styles.revenueItem}>
+                    <Text style={styles.revenueValue}>${deployPackage.revenue_estimate.monthly_estimate}</Text>
+                    <Text style={styles.revenueLabel}>Per Month</Text>
+                  </View>
+                  <View style={styles.revenueItem}>
+                    <Text style={styles.revenueCat}>{deployPackage.revenue_estimate.category}</Text>
+                    <Text style={styles.revenueLabel}>Category</Text>
+                  </View>
+                </View>
+              </LinearGradient>
+            </View>
+          )}
+          
+          {/* Research Section */}
+          {researchData && (
+            <View style={styles.researchCard}>
+              <Text style={styles.cardSectionTitle}>
+                🔬 Research ({researchData.total_research_items} items)
+              </Text>
+              
+              {researchData.github_forks.length > 0 && (
+                <View style={styles.researchSection}>
+                  <Text style={styles.researchSubtitle}>📁 GitHub Forks</Text>
+                  {researchData.github_forks.slice(0, 3).map((fork: any, idx: number) => (
+                    <TouchableOpacity
+                      key={idx}
+                      style={styles.researchItem}
+                      onPress={() => openURL(fork.url)}
+                    >
+                      <Text style={styles.researchItemTitle}>{fork.name}</Text>
+                      <Text style={styles.researchItemMeta}>⭐ {fork.stars}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
+              
+              {researchData.upgrade && (
+                <View style={styles.upgradeSection}>
+                  <Text style={styles.researchSubtitle}>🧬 EvoSkill {researchData.upgrade.version}</Text>
+                  <Text style={styles.upgradeDesc}>{researchData.upgrade.upgraded_description}</Text>
+                  <View style={styles.upgradeMeta}>
+                    <Text style={styles.upgradeMetaItem}>Grey: {researchData.upgrade.grey_potential}</Text>
+                    <Text style={styles.upgradeMetaItem}>Money: {researchData.upgrade.money_potential}</Text>
+                  </View>
+                </View>
+              )}
+            </View>
+          )}
+          
+          {/* Perplexity Export */}
+          {deployPackage?.perplexity_json && (
+            <View style={styles.exportCard}>
+              <Text style={styles.cardSectionTitle}>📋 Perplexity Collection</Text>
+              <View style={styles.codeBlock}>
+                <Text style={styles.codeText}>
+                  {JSON.stringify(deployPackage.perplexity_json, null, 2).substring(0, 500)}...
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.copyButton}
+                onPress={() => copyToClipboard(
+                  JSON.stringify(deployPackage.perplexity_json, null, 2),
+                  'perplexity'
+                )}
+              >
+                <LinearGradient
+                  colors={['#1e3a8a', '#1e40af']}
+                  style={styles.copyButtonGradient}
+                >
+                  <Ionicons 
+                    name={copiedText === 'perplexity' ? 'checkmark' : 'copy-outline'} 
+                    size={18} 
+                    color="#60a5fa" 
+                  />
+                  <Text style={styles.copyButtonText}>
+                    {copiedText === 'perplexity' ? '✓ Copied!' : 'Copy Full JSON'}
+                  </Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          )}
+          
+          {/* Claude Prompt */}
+          {deployPackage?.perplexity_json?.claude_prompt && (
+            <View style={styles.exportCard}>
+              <Text style={styles.cardSectionTitle}>🤖 Claude Code Prompt</Text>
+              <View style={styles.codeBlock}>
+                <Text style={styles.codeText}>
+                  {deployPackage.perplexity_json.claude_prompt.substring(0, 300)}...
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.copyButton}
+                onPress={() => copyToClipboard(
+                  deployPackage.perplexity_json.claude_prompt,
+                  'claude'
+                )}
+              >
+                <LinearGradient
+                  colors={['#1e3a8a', '#1e40af']}
+                  style={styles.copyButtonGradient}
+                >
+                  <Ionicons 
+                    name={copiedText === 'claude' ? 'checkmark' : 'copy-outline'} 
+                    size={18} 
+                    color="#60a5fa" 
+                  />
+                  <Text style={styles.copyButtonText}>
+                    {copiedText === 'claude' ? '✓ Copied!' : 'Copy Claude Prompt'}
+                  </Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          )}
+          
+          {/* Deploy Button */}
+          <TouchableOpacity
+            style={styles.deployButton}
+            onPress={() => {
+              if (deployPackage) {
+                copyToClipboard(JSON.stringify(deployPackage, null, 2), 'fullDeploy');
+              }
+            }}
+          >
+            <LinearGradient
+              colors={['#10b981', '#059669']}
+              style={styles.deployButtonGradient}
+            >
+              <Ionicons name="rocket" size={22} color="#fff" />
+              <Text style={styles.deployButtonText}>
+                {copiedText === 'fullDeploy' ? '✓ Deploy Package Copied!' : 'Copy Full Deploy Package'}
+              </Text>
+            </LinearGradient>
+          </TouchableOpacity>
+          
+          {/* Open URL */}
+          <TouchableOpacity
+            style={styles.openUrlButton}
+            onPress={() => openURL(selectedSkill.url)}
+          >
+            <Ionicons name="open-outline" size={20} color="#60a5fa" />
+            <Text style={styles.openUrlText}>Open Source URL</Text>
+          </TouchableOpacity>
+          
+          <View style={styles.detailBottom} />
+        </ScrollView>
+      </View>
     );
   };
 
-  // ============ RENDER TAB CONTENT ============
-  const renderTabContent = () => {
-    switch (activeTab) {
-      case 'discover': return renderDiscoverTab();
-      case 'detail': return renderDetailTab();
-      case 'research': return renderResearchTab();
-      case 'deploy': return renderDeployTab();
-      case 'revenue': return renderRevenueTab();
-      default: return renderDiscoverTab();
-    }
-  };
-
   // ============ MAIN RENDER ============
+  if (isLoading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <LinearGradient
+          colors={['#0f172a', '#1e293b']}
+          style={styles.loadingGradient}
+        >
+          <ActivityIndicator size="large" color="#60a5fa" />
+          <Text style={styles.loadingText}>🧠 Initializing Neural Core...</Text>
+        </LinearGradient>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#0c0c0c" />
+      <StatusBar barStyle="light-content" backgroundColor="#0f172a" />
       
-      {/* Loading Overlay */}
-      {isLoading && (
-        <View style={styles.loadingOverlay}>
-          <ActivityIndicator size="large" color="#60a5fa" />
-          <Text style={styles.loadingText}>Loading skills...</Text>
-        </View>
-      )}
-      
-      {/* Tab Content */}
-      {renderTabContent()}
-      
-      {/* Bottom Tab Bar */}
-      <View style={styles.tabBar}>
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'discover' && styles.tabItemActive]}
-          onPress={() => setActiveTab('discover')}
-        >
-          <Ionicons 
-            name={activeTab === 'discover' ? 'telescope' : 'telescope-outline'} 
-            size={24} 
-            color={activeTab === 'discover' ? '#60a5fa' : '#6b7280'} 
-          />
-          <Text style={[styles.tabText, activeTab === 'discover' && styles.tabTextActive]}>
-            Discover
-          </Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'detail' && styles.tabItemActive]}
-          onPress={() => setActiveTab('detail')}
-        >
-          <Ionicons 
-            name={activeTab === 'detail' ? 'document-text' : 'document-text-outline'} 
-            size={24} 
-            color={activeTab === 'detail' ? '#60a5fa' : '#6b7280'} 
-          />
-          <Text style={[styles.tabText, activeTab === 'detail' && styles.tabTextActive]}>
-            Detail
-          </Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'research' && styles.tabItemActive]}
-          onPress={() => setActiveTab('research')}
-        >
-          <Ionicons 
-            name={activeTab === 'research' ? 'flask' : 'flask-outline'} 
-            size={24} 
-            color={activeTab === 'research' ? '#60a5fa' : '#6b7280'} 
-          />
-          <Text style={[styles.tabText, activeTab === 'research' && styles.tabTextActive]}>
-            Research
-          </Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'deploy' && styles.tabItemActive]}
-          onPress={() => setActiveTab('deploy')}
-        >
-          <Ionicons 
-            name={activeTab === 'deploy' ? 'rocket' : 'rocket-outline'} 
-            size={24} 
-            color={activeTab === 'deploy' ? '#60a5fa' : '#6b7280'} 
-          />
-          <Text style={[styles.tabText, activeTab === 'deploy' && styles.tabTextActive]}>
-            Deploy
-          </Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity
-          style={[styles.tabItem, activeTab === 'revenue' && styles.tabItemActive]}
-          onPress={() => setActiveTab('revenue')}
-        >
-          <Ionicons 
-            name={activeTab === 'revenue' ? 'cash' : 'cash-outline'} 
-            size={24} 
-            color={activeTab === 'revenue' ? '#10b981' : '#6b7280'} 
-          />
-          <Text style={[styles.tabText, activeTab === 'revenue' && { color: '#10b981' }]}>
-            Revenue
-          </Text>
-        </TouchableOpacity>
-      </View>
+      <LinearGradient
+        colors={['#0f172a', '#1e293b', '#0f172a']}
+        style={styles.backgroundGradient}
+      >
+        {activeLayer === 'canvas' && renderNeuralCanvas()}
+        {activeLayer === 'detail' && renderDetailLayer()}
+      </LinearGradient>
     </View>
   );
 }
@@ -992,292 +798,393 @@ export default function WebSkillVacuumV2() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0c0c0c',
+    backgroundColor: '#0f172a',
   },
-  loadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(12, 12, 12, 0.9)',
+  backgroundGradient: {
+    flex: 1,
+  },
+  loadingContainer: {
+    flex: 1,
+  },
+  loadingGradient: {
+    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 100,
   },
   loadingText: {
     color: '#fff',
-    marginTop: 12,
-    fontSize: 16,
+    fontSize: 18,
+    marginTop: 16,
+    fontWeight: '600',
   },
   
-  // Tab Bar
-  tabBar: {
-    flexDirection: 'row',
-    backgroundColor: '#1a1a1a',
-    borderTopWidth: 1,
-    borderTopColor: '#2a2a2a',
-    paddingBottom: Platform.OS === 'ios' ? 20 : 8,
-    paddingTop: 8,
-  },
-  tabItem: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  tabItemActive: {},
-  tabText: {
-    fontSize: 10,
-    color: '#6b7280',
-    marginTop: 2,
-  },
-  tabTextActive: {
-    color: '#60a5fa',
-  },
-  
-  // Tab Content
-  tabContent: {
+  // Canvas
+  canvasContainer: {
     flex: 1,
     paddingTop: 50,
-    paddingHorizontal: 16,
   },
   
-  // Discover Tab
-  discoverHeader: {
+  // Hero Header
+  heroHeader: {
+    marginHorizontal: 16,
     marginBottom: 16,
+    borderRadius: 20,
+    overflow: 'hidden',
   },
-  headerTitleRow: {
+  heroGradient: {
+    padding: 20,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  heroTitleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  heroLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
-  headerTitle: {
+  heroTitle: {
     fontSize: 28,
     fontWeight: 'bold',
     color: '#fff',
   },
   versionBadge: {
     backgroundColor: '#10b981',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 8,
-    fontSize: 12,
-    color: '#fff',
-    fontWeight: '700',
-    overflow: 'hidden',
   },
-  headerSubtitle: {
+  versionText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  revenueChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(16, 185, 129, 0.2)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    gap: 8,
+  },
+  liveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#10b981',
+  },
+  revenueChipText: {
+    color: '#10b981',
     fontSize: 14,
-    color: '#9ca3af',
-    marginTop: 4,
+    fontWeight: '700',
+  },
+  heroSubtitle: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 14,
   },
   
-  // Hunt Row
-  huntRow: {
+  // Revenue Panel
+  revenuePanel: {
+    marginHorizontal: 16,
+    marginBottom: 16,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  revenuePanelGradient: {
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.3)',
+  },
+  revenueBigNumbers: {
     flexDirection: 'row',
-    gap: 8,
+    justifyContent: 'space-around',
+    marginBottom: 16,
+  },
+  revenueNumberItem: {
+    alignItems: 'center',
+  },
+  revenueNumberBig: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#10b981',
+  },
+  revenueNumberLabel: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.5)',
+    marginTop: 4,
+  },
+  revenueNumberDivider: {
+    width: 1,
+    backgroundColor: 'rgba(16, 185, 129, 0.3)',
+  },
+  revenueTiers: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+  },
+  revenueTierItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tierIndicator: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  tierLabel: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 12,
+  },
+  tierValue: {
+    color: '#10b981',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  
+  // Hunt
+  huntContainer: {
+    flexDirection: 'row',
+    marginHorizontal: 16,
     marginBottom: 12,
+    gap: 10,
   },
   huntInputWrapper: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1f1f1f',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    gap: 8,
+    backgroundColor: 'rgba(31, 41, 55, 0.8)',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    gap: 10,
     borderWidth: 1,
-    borderColor: '#2a2a2a',
+    borderColor: 'rgba(255,255,255,0.1)',
   },
   huntInput: {
     flex: 1,
-    height: 48,
+    height: 50,
     color: '#fff',
     fontSize: 15,
   },
   huntButton: {
-    backgroundColor: '#ef4444',
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
+    borderRadius: 14,
+    overflow: 'hidden',
   },
   huntButtonActive: {
     opacity: 0.7,
   },
+  huntButtonGradient: {
+    paddingHorizontal: 24,
+    height: 50,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   huntButtonText: {
     color: '#fff',
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
   },
   
-  // Category Pills
+  // Categories
   categoryScroll: {
-    maxHeight: 40,
+    maxHeight: 44,
     marginBottom: 12,
+    paddingLeft: 16,
   },
   categoryContainer: {
-    gap: 8,
+    gap: 10,
     paddingRight: 16,
   },
   categoryPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#1f1f1f',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#2a2a2a',
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  categoryPillActive: {
+    borderColor: 'rgba(255,255,255,0.3)',
   },
   categoryText: {
-    color: '#9ca3af',
+    color: 'rgba(255,255,255,0.6)',
     fontSize: 13,
     fontWeight: '600',
+  },
+  categoryTextActive: {
+    color: '#fff',
   },
   
   // Hunting Banner
   huntingBanner: {
+    marginHorizontal: 16,
+    marginBottom: 12,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  huntingBannerGradient: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#064e3b',
     padding: 12,
+    gap: 10,
     borderRadius: 12,
-    marginBottom: 12,
-    gap: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.3)',
   },
-  huntingDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  huntingDotLive: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
     backgroundColor: '#10b981',
   },
   huntingText: {
     color: '#10b981',
     fontSize: 13,
     fontWeight: '600',
-  },
-  
-  // Skills Feed
-  skillsFeed: {
     flex: 1,
   },
-  feedHeader: {
-    marginBottom: 12,
+  
+  // Skills Grid
+  skillsGrid: {
+    flex: 1,
+    paddingHorizontal: 16,
   },
-  feedTitle: {
-    fontSize: 18,
+  gridHeader: {
+    marginBottom: 16,
+  },
+  gridTitle: {
+    fontSize: 20,
     fontWeight: 'bold',
     color: '#fff',
   },
-  feedSubtitle: {
-    fontSize: 12,
-    color: '#6b7280',
+  gridSubtitle: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.5)',
+    marginTop: 4,
   },
-  feedBottom: {
+  gridContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  gridBottom: {
     height: 40,
   },
   
-  // Skill Card
-  skillCard: {
-    backgroundColor: '#1f1f1f',
+  // Neural Card
+  neuralCard: {
+    width: (SCREEN_WIDTH - 44) / 2,
     borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#2a2a2a',
+    overflow: 'hidden',
   },
-  skillCardHeader: {
+  neuralCardGradient: {
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    minHeight: 180,
+  },
+  cardBadgeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 10,
   },
-  riskBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
+  riskBadgeGradient: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
   },
   riskBadgeText: {
     color: '#fff',
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: '700',
   },
   sourceTag: {
-    color: '#60a5fa',
-    fontSize: 12,
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 10,
     fontWeight: '600',
   },
-  skillTitle: {
-    fontSize: 17,
+  cardTitle: {
+    fontSize: 14,
     fontWeight: '700',
     color: '#fff',
     marginBottom: 6,
+    lineHeight: 18,
   },
-  skillDesc: {
-    fontSize: 14,
-    color: '#9ca3af',
-    lineHeight: 20,
+  cardDesc: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.6)',
+    lineHeight: 16,
     marginBottom: 12,
+    flex: 1,
   },
-  skillFooter: {
+  cardFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#2a2a2a',
+    marginTop: 'auto',
   },
-  skillMeta: {
+  cardDate: {
+    fontSize: 10,
+    color: 'rgba(255,255,255,0.4)',
+  },
+  deployMiniButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    backgroundColor: 'rgba(96, 165, 250, 0.15)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
   },
-  skillMetaText: {
-    color: '#6b7280',
-    fontSize: 12,
-  },
-  viewDetailButton: {
-    backgroundColor: '#1e3a8a',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  viewDetailText: {
+  deployMiniText: {
+    fontSize: 11,
     color: '#60a5fa',
-    fontSize: 13,
     fontWeight: '600',
   },
   
-  // Empty State
-  emptyState: {
+  // Detail Layer
+  detailContainer: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 12,
+    paddingTop: 50,
   },
-  emptyTitle: {
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  backText: {
     color: '#fff',
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '600',
   },
-  emptyHint: {
-    color: '#6b7280',
-    fontSize: 14,
-    textAlign: 'center',
-    paddingHorizontal: 40,
+  detailScroll: {
+    flex: 1,
+    paddingHorizontal: 16,
   },
-  
-  // Detail Tab
   detailHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 16,
   },
-  largeBadge: {
+  detailRiskBadge: {
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
   },
-  largeBadgeText: {
+  detailRiskText: {
     color: '#fff',
     fontSize: 14,
     fontWeight: '700',
@@ -1292,24 +1199,31 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#fff',
     marginBottom: 12,
+    lineHeight: 30,
   },
   detailDesc: {
     fontSize: 15,
-    color: '#d1d5db',
+    color: 'rgba(255,255,255,0.7)',
     lineHeight: 22,
     marginBottom: 20,
+  },
+  detailBottom: {
+    height: 40,
   },
   
   // Revenue Card
   revenueCard: {
-    backgroundColor: '#1f1f1f',
-    borderRadius: 16,
-    padding: 16,
     marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#2a2a2a',
+    borderRadius: 16,
+    overflow: 'hidden',
   },
-  cardTitle: {
+  revenueCardGradient: {
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.2)',
+  },
+  cardSectionTitle: {
     fontSize: 16,
     fontWeight: '700',
     color: '#fff',
@@ -1329,7 +1243,7 @@ const styles = StyleSheet.create({
   },
   revenueLabel: {
     fontSize: 12,
-    color: '#6b7280',
+    color: 'rgba(255,255,255,0.5)',
     marginTop: 4,
   },
   revenueCat: {
@@ -1338,289 +1252,118 @@ const styles = StyleSheet.create({
     color: '#60a5fa',
   },
   
-  // Export Card
-  exportCard: {
-    backgroundColor: '#1f1f1f',
+  // Research Card
+  researchCard: {
+    backgroundColor: 'rgba(31, 41, 55, 0.6)',
     borderRadius: 16,
     padding: 16,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#2a2a2a',
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  researchSection: {
+    marginBottom: 16,
+  },
+  researchSubtitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.8)',
+    marginBottom: 8,
+  },
+  researchItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    padding: 10,
+    borderRadius: 8,
+    marginBottom: 6,
+  },
+  researchItemTitle: {
+    fontSize: 13,
+    color: '#fff',
+    flex: 1,
+  },
+  researchItemMeta: {
+    fontSize: 12,
+    color: '#fbbf24',
+    marginLeft: 10,
+  },
+  upgradeSection: {
+    backgroundColor: 'rgba(139, 92, 246, 0.1)',
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.2)',
+  },
+  upgradeDesc: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.8)',
+    lineHeight: 18,
+    marginBottom: 8,
+  },
+  upgradeMeta: {
+    flexDirection: 'row',
+    gap: 16,
+  },
+  upgradeMetaItem: {
+    fontSize: 12,
+    color: '#a78bfa',
+    fontWeight: '600',
+  },
+  
+  // Export Card
+  exportCard: {
+    backgroundColor: 'rgba(31, 41, 55, 0.6)',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   codeBlock: {
-    backgroundColor: '#0d0d0d',
-    borderRadius: 8,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    borderRadius: 10,
     padding: 12,
     marginBottom: 12,
-    maxHeight: 200,
+    maxHeight: 150,
     overflow: 'hidden',
   },
   codeText: {
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     fontSize: 11,
-    color: '#9ca3af',
+    color: 'rgba(255,255,255,0.6)',
+    lineHeight: 16,
   },
   copyButton: {
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  copyButtonGradient: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#1e3a8a',
     padding: 12,
-    borderRadius: 10,
+    gap: 8,
   },
   copyButtonText: {
     color: '#60a5fa',
     fontSize: 14,
     fontWeight: '600',
   },
-  openUrlButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#374151',
-    padding: 14,
-    borderRadius: 12,
-  },
-  openUrlText: {
-    color: '#fff',
-    fontSize: 15,
-    fontWeight: '600',
-  },
   
-  // Research Tab
-  researchHeader: {
-    marginBottom: 20,
-  },
-  researchTitle: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  researchSubtitle: {
-    fontSize: 14,
-    color: '#6b7280',
-    marginTop: 4,
-  },
-  researchSection: {
-    marginBottom: 20,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#fff',
-    marginBottom: 12,
-  },
-  researchItem: {
-    backgroundColor: '#1f1f1f',
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: '#2a2a2a',
-  },
-  researchItemHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 6,
-  },
-  researchItemTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#fff',
-    flex: 1,
-  },
-  researchItemSubreddit: {
-    fontSize: 12,
-    color: '#ff4500',
-    fontWeight: '600',
-  },
-  researchItemDesc: {
-    fontSize: 13,
-    color: '#9ca3af',
-    marginBottom: 8,
-  },
-  researchItemMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  starCount: {
-    fontSize: 12,
-    color: '#fbbf24',
-  },
-  scoreCount: {
-    fontSize: 12,
-    color: '#ff4500',
-  },
-  noResults: {
-    color: '#6b7280',
-    fontSize: 14,
-    fontStyle: 'italic',
-  },
-  
-  // Upgrade Card
-  upgradeCard: {
-    backgroundColor: '#1f1f1f',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#2a2a2a',
-  },
-  upgradeDesc: {
-    fontSize: 14,
-    color: '#d1d5db',
-    marginBottom: 12,
-    lineHeight: 20,
-  },
-  upgradeSubtitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#9ca3af',
-    marginBottom: 8,
-  },
-  enhancementItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 6,
-  },
-  enhancementText: {
-    fontSize: 13,
-    color: '#d1d5db',
-    flex: 1,
-  },
-  upgradeStats: {
-    flexDirection: 'row',
-    marginTop: 16,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#2a2a2a',
-  },
-  upgradeStat: {
-    flex: 1,
-  },
-  upgradeStatLabel: {
-    fontSize: 12,
-    color: '#6b7280',
-  },
-  upgradeStatValue: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#10b981',
-    marginTop: 4,
-  },
-  
-  // Deploy Tab
-  deployHeader: {
-    marginBottom: 20,
-  },
-  deployTitle: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#fff',
-    marginBottom: 8,
-  },
-  deployBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  deployBadgeText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  configCard: {
-    backgroundColor: '#1f1f1f',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#2a2a2a',
-  },
-  configRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#2a2a2a',
-  },
-  configLabel: {
-    fontSize: 14,
-    color: '#9ca3af',
-  },
-  configValue: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#fff',
-  },
-  revenueEstCard: {
-    backgroundColor: '#064e3b',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-    alignItems: 'center',
-  },
-  bigRevenue: {
-    fontSize: 36,
-    fontWeight: 'bold',
-    color: '#10b981',
-  },
-  monthlyRevenue: {
-    fontSize: 16,
-    color: '#6ee7b7',
-    marginTop: 4,
-  },
-  categoryLabel: {
-    fontSize: 14,
-    color: '#9ca3af',
-    marginTop: 8,
-  },
-  instructionsCard: {
-    backgroundColor: '#1f1f1f',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#2a2a2a',
-  },
-  instructionStep: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: 12,
-  },
-  stepNumber: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#1e3a8a',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  stepNumberText: {
-    color: '#60a5fa',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  stepText: {
-    flex: 1,
-    fontSize: 14,
-    color: '#d1d5db',
-  },
+  // Deploy Button
   deployButton: {
+    borderRadius: 14,
+    overflow: 'hidden',
+    marginBottom: 12,
+  },
+  deployButtonGradient: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
-    backgroundColor: '#10b981',
     padding: 16,
-    borderRadius: 14,
+    gap: 10,
   },
   deployButtonText: {
     color: '#fff',
@@ -1628,142 +1371,21 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   
-  // Revenue Tab
-  revenueHeader: {
-    marginBottom: 20,
-  },
-  revenueHeaderTitle: {
-    fontSize: 26,
-    fontWeight: 'bold',
-    color: '#fff',
-  },
-  revenueHeaderSubtitle: {
-    fontSize: 14,
-    color: '#6b7280',
-    marginTop: 4,
-  },
-  bigNumbersCard: {
-    flexDirection: 'row',
-    backgroundColor: '#064e3b',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-  },
-  bigNumberItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  bigNumber: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#10b981',
-  },
-  bigNumberLabel: {
-    fontSize: 12,
-    color: '#6ee7b7',
-    marginTop: 4,
-  },
-  bigNumberDivider: {
-    width: 1,
-    backgroundColor: '#0d9488',
-    marginHorizontal: 10,
-  },
-  breakdownCard: {
-    backgroundColor: '#1f1f1f',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#2a2a2a',
-  },
-  breakdownRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#2a2a2a',
-  },
-  breakdownLeft: {
+  // Open URL
+  openUrlButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-  },
-  tierDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  breakdownTierName: {
-    fontSize: 14,
-    color: '#fff',
-    fontWeight: '500',
-  },
-  breakdownRight: {
-    alignItems: 'flex-end',
-  },
-  breakdownCount: {
-    fontSize: 12,
-    color: '#6b7280',
-  },
-  breakdownValue: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#10b981',
-  },
-  topEarnersCard: {
-    backgroundColor: '#1f1f1f',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: '#2a2a2a',
-  },
-  earnerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#2a2a2a',
-  },
-  earnerRank: {
-    width: 30,
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#fbbf24',
-  },
-  earnerInfo: {
-    flex: 1,
-    marginRight: 10,
-  },
-  earnerName: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#fff',
-  },
-  earnerCategory: {
-    fontSize: 12,
-    color: '#6b7280',
-    marginTop: 2,
-  },
-  earnerValue: {
-    alignItems: 'flex-end',
-    flexDirection: 'row',
-    gap: 8,
-  },
-  earnerDailyValue: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#10b981',
-  },
-  earnerTierBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
     justifyContent: 'center',
-    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(96, 165, 250, 0.15)',
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(96, 165, 250, 0.2)',
   },
-  earnerTierText: {
-    fontSize: 12,
+  openUrlText: {
+    color: '#60a5fa',
+    fontSize: 15,
+    fontWeight: '600',
   },
 });

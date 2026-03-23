@@ -481,6 +481,191 @@ class SkillHunter:
             
         return results
     
+    async def hunt_twitter(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Hunt for AI skills via Nitter (Twitter frontend) - bypasses rate limits"""
+        results = []
+        try:
+            # Nitter instances for scraping
+            nitter_instances = [
+                'nitter.net',
+                'nitter.privacydev.net',
+                'nitter.poast.org'
+            ]
+            
+            # Grey-first search terms
+            search_terms = [
+                'AI scraper tool',
+                'jailbreak prompt',
+                'automation bot',
+                'arb bot crypto',
+                'LLM agent',
+                'Claude hack',
+                'GPT bypass'
+            ]
+            if query:
+                search_terms.insert(0, query)
+            
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+                headers = {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+                }
+                
+                for term in search_terms[:3]:  # Limit searches
+                    for instance in nitter_instances[:1]:  # Try first instance
+                        try:
+                            search_url = f"https://{instance}/search?f=tweets&q={term.replace(' ', '%20')}"
+                            response = await client.get(search_url, headers=headers)
+                            
+                            if response.status_code != 200:
+                                continue
+                            
+                            soup = BeautifulSoup(response.text, 'html.parser')
+                            tweets = soup.find_all('div', class_='timeline-item')
+                            
+                            logger.info(f"Found {len(tweets)} tweets for '{term}'")
+                            
+                            for tweet in tweets[:5]:
+                                try:
+                                    # Extract tweet content
+                                    content_elem = tweet.find('div', class_='tweet-content')
+                                    if not content_elem:
+                                        continue
+                                    
+                                    content = content_elem.get_text().strip()[:500]
+                                    
+                                    # Extract username and link
+                                    username_elem = tweet.find('a', class_='username')
+                                    username = username_elem.get_text() if username_elem else 'unknown'
+                                    
+                                    link_elem = tweet.find('a', class_='tweet-link')
+                                    tweet_url = f"https://twitter.com{link_elem.get('href', '')}" if link_elem else ''
+                                    
+                                    results.append({
+                                        'source': f'X/Twitter @{username}',
+                                        'url': tweet_url,
+                                        'title': f"Tweet: {content[:60]}...",
+                                        'description': content,
+                                        'raw_data': {'username': username, 'search_term': term}
+                                    })
+                                    
+                                except Exception as e:
+                                    continue
+                            
+                            await asyncio.sleep(2)  # Rate limit
+                            break  # Success, move to next term
+                            
+                        except Exception as e:
+                            logger.error(f"Nitter {instance} error: {e}")
+                            continue
+                
+                logger.info(f"Found {len(results)} grey skills on X/Twitter")
+                
+        except Exception as e:
+            logger.error(f"Twitter hunt error: {e}")
+            
+        return results
+    
+    async def hunt_producthunt(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Hunt for AI skills on Product Hunt"""
+        results = []
+        try:
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+                headers = {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                }
+                
+                # Scrape Product Hunt AI category
+                url = "https://www.producthunt.com/topics/artificial-intelligence"
+                response = await client.get(url, headers=headers)
+                
+                if response.status_code == 200:
+                    soup = BeautifulSoup(response.text, 'html.parser')
+                    
+                    # Find product cards
+                    products = soup.find_all('div', {'data-test': 'product-item'})
+                    
+                    ai_keywords = ['ai', 'agent', 'automation', 'bot', 'llm', 'gpt', 'claude', 'scraper']
+                    if query:
+                        ai_keywords.append(query.lower())
+                    
+                    for product in products[:15]:
+                        try:
+                            title_elem = product.find('h3')
+                            desc_elem = product.find('p')
+                            link_elem = product.find('a')
+                            
+                            title = title_elem.get_text().strip() if title_elem else ''
+                            description = desc_elem.get_text().strip() if desc_elem else ''
+                            link = f"https://www.producthunt.com{link_elem.get('href', '')}" if link_elem else ''
+                            
+                            combined = f"{title} {description}".lower()
+                            if any(kw in combined for kw in ai_keywords):
+                                results.append({
+                                    'source': 'Product Hunt',
+                                    'url': link,
+                                    'title': title,
+                                    'description': description,
+                                    'raw_data': {'category': 'AI'}
+                                })
+                                
+                        except Exception as e:
+                            continue
+                    
+                logger.info(f"Found {len(results)} AI tools on Product Hunt")
+                
+        except Exception as e:
+            logger.error(f"Product Hunt hunt error: {e}")
+            
+        return results
+    
+    async def hunt_arxiv(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Hunt for cutting-edge AI research on arXiv"""
+        results = []
+        try:
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+                # arXiv API for AI papers
+                search_query = query if query else "AI agent automation"
+                url = f"http://export.arxiv.org/api/query?search_query=all:{search_query.replace(' ', '+')}&start=0&max_results=15&sortBy=submittedDate&sortOrder=descending"
+                
+                response = await client.get(url)
+                
+                if response.status_code == 200:
+                    try:
+                        soup = BeautifulSoup(response.text, 'lxml-xml')
+                    except:
+                        soup = BeautifulSoup(response.text, 'html.parser')
+                    
+                    entries = soup.find_all('entry')
+                    
+                    for entry in entries[:10]:
+                        try:
+                            title = entry.find('title').get_text().strip() if entry.find('title') else ''
+                            summary = entry.find('summary').get_text().strip()[:400] if entry.find('summary') else ''
+                            link = entry.find('id').get_text().strip() if entry.find('id') else ''
+                            
+                            # Filter for grey/automation topics
+                            grey_keywords = ['agent', 'automation', 'autonomous', 'scraping', 'web', 'llm', 'jailbreak', 'adversarial']
+                            combined = f"{title} {summary}".lower()
+                            
+                            if any(kw in combined for kw in grey_keywords):
+                                results.append({
+                                    'source': 'arXiv Research',
+                                    'url': link,
+                                    'title': title,
+                                    'description': f"{summary}...",
+                                    'raw_data': {'type': 'research_paper'}
+                                })
+                                
+                        except Exception as e:
+                            continue
+                    
+                logger.info(f"Found {len(results)} AI research papers on arXiv")
+                
+        except Exception as e:
+            logger.error(f"arXiv hunt error: {e}")
+            
+        return results
+    
     async def extract_skill_with_ai(self, hunt_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Use AI to extract skill information and classify risk tier"""
         try:
@@ -575,6 +760,12 @@ Extract the AI skill and classify it. Return JSON only."""
             hunt_tasks.append(self.hunt_reddit(request.query))
         if "4chan" in request.sources:
             hunt_tasks.append(self.hunt_4chan(request.query))
+        if "twitter" in request.sources:
+            hunt_tasks.append(self.hunt_twitter(request.query))
+        if "producthunt" in request.sources:
+            hunt_tasks.append(self.hunt_producthunt(request.query))
+        if "arxiv" in request.sources:
+            hunt_tasks.append(self.hunt_arxiv(request.query))
             
         # Gather all hunt results
         hunt_results = await asyncio.gather(*hunt_tasks, return_exceptions=True)
@@ -1390,6 +1581,9 @@ async def get_hunt_stats():
                 "github": sum(1 for r in all_results if 'GitHub' in r.get('source', '')),
                 "reddit": sum(1 for r in all_results if 'Reddit' in r.get('source', '')),
                 "4chan": sum(1 for r in all_results if '4chan' in r.get('source', '')),
+                "twitter": sum(1 for r in all_results if 'Twitter' in r.get('source', '') or 'X/' in r.get('source', '')),
+                "producthunt": sum(1 for r in all_results if 'Product Hunt' in r.get('source', '')),
+                "arxiv": sum(1 for r in all_results if 'arXiv' in r.get('source', '')),
             }
         }
         
@@ -1588,7 +1782,7 @@ app.add_middleware(
 async def startup_event():
     """Seed database on startup"""
     await seed_database()
-    logger.info("🕷️ WebSkillVacuum v2.0 initialized - Research Engine + Revenue Dashboard READY")
+    logger.info("🧠 Neural Core v3.0 initialized - 7 Platform Hunting + Revenue Dashboard READY")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
