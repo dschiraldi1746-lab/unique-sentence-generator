@@ -776,6 +776,256 @@ class EvoSkillIntegration:
 # Initialize EvoSkill
 evoskill = EvoSkillIntegration()
 
+# ============ RESEARCH ENGINE ============
+
+class ResearchEngine:
+    """Research engine to find forks, upgrades, and related skills"""
+    
+    def __init__(self):
+        self.api_key = os.environ.get('EMERGENT_LLM_KEY')
+    
+    async def find_github_forks(self, skill_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Find GitHub forks and related repos"""
+        results = []
+        try:
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+                headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+                
+                # Extract keywords from skill
+                skill_name = skill_data.get('title', skill_data.get('name', ''))
+                keywords = skill_name.lower().replace('-', ' ').split()[:3]
+                search_query = '+'.join(keywords)
+                
+                # Search GitHub API
+                url = f"https://api.github.com/search/repositories?q={search_query}&sort=stars&per_page=10"
+                response = await client.get(url, headers=headers)
+                
+                if response.status_code == 200:
+                    data = response.json()
+                    for repo in data.get('items', [])[:5]:
+                        results.append({
+                            'type': 'github_repo',
+                            'name': repo.get('full_name'),
+                            'url': repo.get('html_url'),
+                            'stars': repo.get('stargazers_count'),
+                            'description': repo.get('description', ''),
+                            'forks': repo.get('forks_count')
+                        })
+                        
+        except Exception as e:
+            logger.error(f"GitHub research error: {e}")
+            
+        return results
+    
+    async def find_reddit_threads(self, skill_data: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Find related Reddit discussions"""
+        results = []
+        try:
+            skill_name = skill_data.get('title', skill_data.get('name', ''))
+            subreddits = ['AI_Agents', 'LocalLLaMA', 'ClaudeAI', 'MachineLearning']
+            
+            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+                headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+                
+                for subreddit in subreddits[:2]:  # Limit to avoid rate limits
+                    try:
+                        url = f"https://www.reddit.com/r/{subreddit}/search.json?q={skill_name}&restrict_sr=1&sort=relevance&limit=5"
+                        response = await client.get(url, headers=headers)
+                        
+                        if response.status_code == 200:
+                            data = response.json()
+                            posts = data.get('data', {}).get('children', [])
+                            
+                            for post in posts[:3]:
+                                post_data = post.get('data', {})
+                                results.append({
+                                    'type': 'reddit_thread',
+                                    'subreddit': subreddit,
+                                    'title': post_data.get('title'),
+                                    'url': f"https://reddit.com{post_data.get('permalink', '')}",
+                                    'score': post_data.get('score'),
+                                    'comments': post_data.get('num_comments')
+                                })
+                                
+                        await asyncio.sleep(1)
+                        
+                    except Exception as e:
+                        logger.error(f"Reddit research error for r/{subreddit}: {e}")
+                        continue
+                        
+        except Exception as e:
+            logger.error(f"Reddit research error: {e}")
+            
+        return results
+    
+    async def generate_upgrade(self, skill_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Use AI to generate skill upgrade/evolution"""
+        try:
+            chat = LlmChat(
+                api_key=self.api_key,
+                session_id=f"upgrade-{uuid.uuid4()}",
+                system_message="""You are the EvoSkill v2 upgrade engine. Analyze a skill and generate an upgraded version.
+
+UPGRADE STRATEGY:
+1. Identify limitations in current skill
+2. Propose 3 enhancements
+3. Generate upgraded skill description
+4. Suggest implementation code snippets
+
+Return JSON:
+{
+  "original_skill": "name",
+  "version": "v2.0",
+  "enhancements": ["Enhancement 1", "Enhancement 2", "Enhancement 3"],
+  "upgraded_description": "New improved description",
+  "implementation_hints": ["Hint 1", "Hint 2"],
+  "grey_potential": "Low/Medium/High",
+  "money_potential": "$X/day estimate"
+}"""
+            ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+            
+            user_message = UserMessage(
+                text=f"""Upgrade this skill:
+
+Name: {skill_data.get('title', skill_data.get('name'))}
+Description: {skill_data.get('description')}
+Risk Tier: {skill_data.get('riskTier', 'unknown')}
+Source: {skill_data.get('source', 'unknown')}
+
+Generate v2.0 upgrade. Return JSON only."""
+            )
+            
+            response = await chat.send_message(user_message)
+            
+            # Parse JSON
+            response_text = response.strip()
+            if '```json' in response_text:
+                response_text = response_text.split('```json')[1].split('```')[0].strip()
+            elif '```' in response_text:
+                response_text = response_text.split('```')[1].split('```')[0].strip()
+            
+            return json.loads(response_text)
+            
+        except Exception as e:
+            logger.error(f"Upgrade generation error: {e}")
+            return {
+                "original_skill": skill_data.get('title', 'Unknown'),
+                "version": "v1.1",
+                "enhancements": ["Error generating upgrade"],
+                "upgraded_description": skill_data.get('description', ''),
+                "implementation_hints": [],
+                "grey_potential": "Unknown",
+                "money_potential": "TBD"
+            }
+    
+    async def research(self, skill_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Full research on a skill"""
+        github_results = await self.find_github_forks(skill_data)
+        reddit_results = await self.find_reddit_threads(skill_data)
+        upgrade = await self.generate_upgrade(skill_data)
+        
+        return {
+            "skill": skill_data.get('title', skill_data.get('name')),
+            "github_forks": github_results,
+            "reddit_threads": reddit_results,
+            "upgrade": upgrade,
+            "total_research_items": len(github_results) + len(reddit_results)
+        }
+
+research_engine = ResearchEngine()
+
+# ============ REVENUE CALCULATOR ============
+
+class RevenueCalculator:
+    """Calculate potential revenue from deployed skills"""
+    
+    TIER_MULTIPLIERS = {
+        'red': {'min': 12, 'max': 45},      # $12-45/day for power tools
+        'yellow': {'min': 5, 'max': 18},     # $5-18/day for experimental
+        'green': {'min': 1, 'max': 8}        # $1-8/day for vanilla
+    }
+    
+    CATEGORY_BONUSES = {
+        'Crypto/Money': 2.5,
+        'Scrapers & Bots': 1.8,
+        'Automation': 1.5,
+        'Jailbreaks': 1.3,
+        'AI Tools': 1.2
+    }
+    
+    def calculate_skill_revenue(self, skill: Dict[str, Any]) -> Dict[str, Any]:
+        """Calculate potential daily revenue for a skill"""
+        tier = skill.get('riskTier', 'green')
+        category = self._detect_category(skill)
+        
+        base_range = self.TIER_MULTIPLIERS.get(tier, self.TIER_MULTIPLIERS['green'])
+        bonus = self.CATEGORY_BONUSES.get(category, 1.0)
+        
+        min_revenue = round(base_range['min'] * bonus, 2)
+        max_revenue = round(base_range['max'] * bonus, 2)
+        avg_revenue = round((min_revenue + max_revenue) / 2, 2)
+        
+        return {
+            'skill_id': skill.get('id'),
+            'skill_name': skill.get('title', skill.get('name')),
+            'tier': tier,
+            'category': category,
+            'daily_min': min_revenue,
+            'daily_max': max_revenue,
+            'daily_avg': avg_revenue,
+            'monthly_estimate': round(avg_revenue * 30, 2),
+            'yearly_estimate': round(avg_revenue * 365, 2)
+        }
+    
+    def _detect_category(self, skill: Dict[str, Any]) -> str:
+        """Detect category from skill content"""
+        text = f"{skill.get('title', '')} {skill.get('description', '')}".lower()
+        
+        if any(kw in text for kw in ['crypto', 'trading', 'arb', 'money', 'profit']):
+            return 'Crypto/Money'
+        elif any(kw in text for kw in ['scraper', 'bot', 'crawler', 'spider']):
+            return 'Scrapers & Bots'
+        elif any(kw in text for kw in ['automation', 'workflow', 'schedule']):
+            return 'Automation'
+        elif any(kw in text for kw in ['jailbreak', 'bypass', 'unlock']):
+            return 'Jailbreaks'
+        else:
+            return 'AI Tools'
+    
+    async def calculate_portfolio_revenue(self, skills: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Calculate total portfolio revenue"""
+        skill_revenues = [self.calculate_skill_revenue(s) for s in skills]
+        
+        total_daily = sum(s['daily_avg'] for s in skill_revenues)
+        red_skills = [s for s in skill_revenues if s['tier'] == 'red']
+        yellow_skills = [s for s in skill_revenues if s['tier'] == 'yellow']
+        green_skills = [s for s in skill_revenues if s['tier'] == 'green']
+        
+        return {
+            'total_skills': len(skills),
+            'total_daily_revenue': round(total_daily, 2),
+            'total_monthly_revenue': round(total_daily * 30, 2),
+            'total_yearly_revenue': round(total_daily * 365, 2),
+            'breakdown': {
+                'red': {
+                    'count': len(red_skills),
+                    'daily': round(sum(s['daily_avg'] for s in red_skills), 2)
+                },
+                'yellow': {
+                    'count': len(yellow_skills),
+                    'daily': round(sum(s['daily_avg'] for s in yellow_skills), 2)
+                },
+                'green': {
+                    'count': len(green_skills),
+                    'daily': round(sum(s['daily_avg'] for s in green_skills), 2)
+                }
+            },
+            'top_earners': sorted(skill_revenues, key=lambda x: -x['daily_avg'])[:5],
+            'skills': skill_revenues
+        }
+
+revenue_calculator = RevenueCalculator()
+
 # ============ GREY SKILLS BOOSTING ============
 
 def calculate_relevance_score(skill: Dict[str, Any], query: str, power_user_mode: bool) -> float:
@@ -1172,6 +1422,157 @@ async def trigger_autonomous_hunt():
         logger.error(f"Manual cron trigger error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+# ============ RESEARCH ENGINE ENDPOINTS ============
+
+@api_router.get("/research/{skill_id}")
+async def research_skill(skill_id: str):
+    """🔬 Research a skill - find forks, threads, upgrades"""
+    try:
+        # Find skill in database
+        skill = await db.hunt_results.find_one({'id': skill_id})
+        if not skill:
+            raise HTTPException(status_code=404, detail="Skill not found")
+        
+        # Run research
+        research_data = await research_engine.research(skill)
+        
+        return {
+            "status": "complete",
+            "research": research_data,
+            "message": f"🔬 Found {research_data['total_research_items']} research items"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Research error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/upgrade/{skill_id}")
+async def upgrade_skill(skill_id: str):
+    """🧬 Generate EvoSkill v2 upgrade for a skill"""
+    try:
+        skill = await db.hunt_results.find_one({'id': skill_id})
+        if not skill:
+            raise HTTPException(status_code=404, detail="Skill not found")
+        
+        upgrade = await research_engine.generate_upgrade(skill)
+        
+        return {
+            "status": "upgraded",
+            "upgrade": upgrade,
+            "message": f"🧬 Generated v2.0 upgrade for {skill.get('title')}"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Upgrade error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ============ REVENUE DASHBOARD ENDPOINTS ============
+
+@api_router.get("/revenue/dashboard")
+async def get_revenue_dashboard():
+    """💰 Get full revenue dashboard"""
+    try:
+        all_skills = await db.hunt_results.find({}).to_list(1000)
+        portfolio = await revenue_calculator.calculate_portfolio_revenue(all_skills)
+        
+        return {
+            "status": "success",
+            "dashboard": portfolio,
+            "message": f"💰 Portfolio: ${portfolio['total_daily_revenue']}/day potential"
+        }
+    except Exception as e:
+        logger.error(f"Revenue dashboard error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/revenue/skill/{skill_id}")
+async def get_skill_revenue(skill_id: str):
+    """💰 Get revenue estimate for a single skill"""
+    try:
+        skill = await db.hunt_results.find_one({'id': skill_id})
+        if not skill:
+            raise HTTPException(status_code=404, detail="Skill not found")
+        
+        revenue = revenue_calculator.calculate_skill_revenue(skill)
+        
+        return {
+            "status": "success",
+            "revenue": revenue,
+            "message": f"💰 Estimated ${revenue['daily_avg']}/day"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Skill revenue error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ============ DEPLOY PACKAGE ENDPOINTS ============
+
+@api_router.get("/deploy/{skill_id}")
+async def get_deploy_package(skill_id: str):
+    """📦 Get full deployment package for a skill"""
+    try:
+        skill = await db.hunt_results.find_one({'id': skill_id})
+        if not skill:
+            raise HTTPException(status_code=404, detail="Skill not found")
+        
+        # Generate Perplexity Collection JSON
+        perplexity_json = {
+            "collection_name": f"SkillHunter: {skill.get('title')}",
+            "description": skill.get('description'),
+            "source_url": skill.get('url'),
+            "risk_tier": skill.get('riskTier'),
+            "import_instructions": f"1. Open Perplexity Collections\n2. Create new collection named '{skill.get('title')}'\n3. Add source URL: {skill.get('url')}\n4. Set context: AI/Automation tool analysis",
+            "claude_prompt": f"""Analyze and help me implement this tool:
+
+NAME: {skill.get('title')}
+SOURCE: {skill.get('url')}
+DESCRIPTION: {skill.get('description')}
+
+TASK: 
+1. Explain what this tool does
+2. List implementation steps
+3. Identify potential improvements
+4. Suggest integration methods
+
+Be thorough but practical. Focus on real-world usage."""
+        }
+        
+        # Generate Grey Man runtime config
+        grey_man_config = {
+            "skill_id": skill_id,
+            "skill_name": skill.get('title'),
+            "risk_tier": skill.get('riskTier'),
+            "auto_run": skill.get('riskTier') == 'red',
+            "schedule": "*/15 * * * *" if skill.get('riskTier') == 'red' else "0 */6 * * *",
+            "notifications": True,
+            "revenue_tracking": True
+        }
+        
+        revenue = revenue_calculator.calculate_skill_revenue(skill)
+        
+        return {
+            "status": "ready",
+            "skill": {
+                "id": skill_id,
+                "title": skill.get('title'),
+                "description": skill.get('description'),
+                "url": skill.get('url'),
+                "riskTier": skill.get('riskTier'),
+                "source": skill.get('source')
+            },
+            "perplexity_json": perplexity_json,
+            "grey_man_config": grey_man_config,
+            "revenue_estimate": revenue,
+            "message": f"📦 Deploy package ready for {skill.get('title')}"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Deploy package error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 # Include the router in the main app
 app.include_router(api_router)
 
@@ -1187,7 +1588,7 @@ app.add_middleware(
 async def startup_event():
     """Seed database on startup"""
     await seed_database()
-    logger.info("🕷️ SkillHunter v1.1 initialized - On-demand category hunting READY")
+    logger.info("🕷️ WebSkillVacuum v2.0 initialized - Research Engine + Revenue Dashboard READY")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
