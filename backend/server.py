@@ -108,6 +108,7 @@ class HuntResult(BaseModel):
 
 class HuntRequest(BaseModel):
     query: Optional[str] = None
+    category: Optional[str] = None  # New: category-based hunting
     sources: List[str] = ["hackernews", "github"]
     limit: int = 10
 
@@ -585,64 +586,107 @@ Extract the AI skill and classify it. Return JSON only."""
 # Initialize hunter
 skill_hunter = SkillHunter()
 
-# ============ AUTONOMOUS CRON HUNTING ============
+# ============ CATEGORY SYSTEM ============
 
-async def autonomous_hunt_job():
-    """Background job that hunts every 15 minutes"""
-    cron_queries = [
-        "agent jailbreak undetectable",
-        "grey automation Claude Perplexity",
-        "4chan AI bot scraper",
-        "vibe hack agent",
-        "crypto arb grey API",
-        "undetectable web scraper",
-        "ToS bypass agent"
-    ]
+PRESET_CATEGORIES = {
+    "Scrapers & Bots": ['scraper', 'undetectable', '4chan bot', 'web scraping', 'bot detection'],
+    "Jailbreaks": ['jailbreak', 'bypass', 'ToS', 'restriction', 'unlock'],
+    "Automation": ['automation', 'agent', 'workflow', 'task', 'scheduler'],
+    "Crypto/Money": ['arb', 'trading', 'passive', 'crypto', 'money'],
+    "AI Tools": ['gpt', 'claude', 'llm', 'ai tool', 'perplexity']
+}
+
+class CategoryManager:
+    """Manage hunt categories and user preferences"""
     
-    logger.info("🕷️ AUTONOMOUS HUNT STARTED")
+    async def get_category_keywords(self, category: str) -> List[str]:
+        """Get keywords for a preset category"""
+        return PRESET_CATEGORIES.get(category, [])
     
-    results_summary = {"red": 0, "yellow": 0, "green": 0, "total": 0}
+    async def save_user_category(self, user_id: str, name: str, keywords: List[str]):
+        """Save custom user category"""
+        category_doc = {
+            "userId": user_id,
+            "name": name,
+            "keywords": keywords,
+            "createdAt": datetime.utcnow()
+        }
+        await db.user_categories.insert_one(category_doc)
+        return category_doc
     
-    for query in cron_queries[:3]:  # Limit to 3 queries per run to avoid overload
+    async def get_user_categories(self, user_id: str) -> List[Dict[str, Any]]:
+        """Get user's saved categories"""
+        categories = await db.user_categories.find({"userId": user_id}).to_list(100)
+        return categories
+
+category_manager = CategoryManager()
+
+# ============ AI USE-CASE ANALYSIS ============
+
+class UseCaseAnalyzer:
+    """Analyze AI skills for primary/secondary use cases"""
+    
+    def __init__(self):
+        self.api_key = os.environ.get('EMERGENT_LLM_KEY')
+    
+    async def analyze(self, skill_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Generate AI use-case analysis for a skill"""
         try:
-            hunt_request = HuntRequest(
-                query=query,
-                sources=["hackernews", "github", "reddit", "4chan"],
-                limit=5
+            chat = LlmChat(
+                api_key=self.api_key,
+                session_id=f"analysis-{uuid.uuid4()}",
+                system_message="""You are SkillHunter's use-case analyzer. Analyze AI skills/tools for practical applications.
+
+Provide:
+1. PRIMARY USE - Main application (1 sentence)
+2. SECONDARY USES - Alternative applications (2-3 items)
+3. RISK FACTORS - Grey-area considerations
+4. PERPLEXITY PROMPT - Ready-to-use import prompt
+
+Format as JSON:
+{
+  "primary_use": "Main use case",
+  "secondary_uses": ["Use 1", "Use 2", "Use 3"],
+  "risk_factors": ["Factor 1", "Factor 2"],
+  "perplexity_prompt": "Import prompt for Perplexity Collections"
+}
+
+Be specific and practical. Focus on WHAT users will do with this tool."""
+            ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+            
+            user_message = UserMessage(
+                text=f"""Analyze this AI skill:
+
+Name: {skill_data.get('name', skill_data.get('title'))}
+Description: {skill_data.get('description')}
+Risk Tier: {skill_data.get('riskTier', 'unknown')}
+Source: {skill_data.get('source', 'unknown')}
+
+Provide use-case analysis in JSON format."""
             )
             
-            results = await skill_hunter.hunt(hunt_request)
+            response = await chat.send_message(user_message)
             
-            for result in results:
-                results_summary["total"] += 1
-                if result.riskTier == "red":
-                    results_summary["red"] += 1
-                elif result.riskTier == "yellow":
-                    results_summary["yellow"] += 1
-                else:
-                    results_summary["green"] += 1
-                    
+            # Parse JSON
+            response_text = response.strip()
+            if '```json' in response_text:
+                response_text = response_text.split('```json')[1].split('```')[0].strip()
+            elif '```' in response_text:
+                response_text = response_text.split('```')[1].split('```')[0].strip()
+            
+            analysis = json.loads(response_text)
+            return analysis
+            
         except Exception as e:
-            logger.error(f"Cron hunt error for query '{query}': {e}")
-    
-    logger.info(f"🎯 AUTO-HUNT COMPLETE: {results_summary['total']} skills → {results_summary['red']}🔴 {results_summary['yellow']}🟡 {results_summary['green']}🟢")
-    return results_summary
+            logger.error(f"Use-case analysis error: {e}")
+            return {
+                "primary_use": "AI tool for automation and productivity",
+                "secondary_uses": ["Task automation", "Workflow optimization"],
+                "risk_factors": ["Review ToS before use"],
+                "perplexity_prompt": f"Learn about {skill_data.get('name', 'this tool')}"
+            }
 
-# Initialize scheduler
-scheduler = BackgroundScheduler()
-
-def start_autonomous_hunting():
-    """Start the 15-minute autonomous hunting cron"""
-    if not scheduler.running:
-        scheduler.add_job(
-            autonomous_hunt_job,
-            'interval',
-            minutes=15,
-            id='autonomous_hunt',
-            replace_existing=True
-        )
-        scheduler.start()
-        logger.info("🕷️ Autonomous hunting scheduler started (15-min intervals)")
+use_case_analyzer = UseCaseAnalyzer()
 
 # ============ EVOSKILL INTEGRATION ============
 
@@ -939,9 +983,15 @@ async def discover_skills(limit: int = 10):
 
 @api_router.post("/hunt")
 async def hunt_skills(request: HuntRequest):
-    """🕷️ AUTONOMOUS HUNT - Crawl for AI skills across platforms"""
+    """🕷️ ON-DEMAND HUNT - User-triggered category hunting"""
     try:
-        logger.info(f"Starting hunt with query: {request.query}, sources: {request.sources}")
+        # If category provided, get keywords
+        if hasattr(request, 'category') and request.category:
+            keywords = await category_manager.get_category_keywords(request.category)
+            if keywords:
+                request.query = " ".join(keywords[:3])  # Use first 3 keywords
+        
+        logger.info(f"Starting ON-DEMAND hunt with query: {request.query}, sources: {request.sources}")
         
         # Execute hunt
         results = await skill_hunter.hunt(request)
@@ -952,10 +1002,60 @@ async def hunt_skills(request: HuntRequest):
             "status": "success",
             "hunted": len(results),
             "results": [result.dict() for result in results],
-            "message": f"🕷️ Hunt complete! Found {len(results)} new AI skills"
+            "message": f"🕷️ Hunt complete! Found {len(results)} new AI skills",
+            "category": getattr(request, 'category', None)
         }
     except Exception as e:
         logger.error(f"Hunt error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/categories")
+async def get_categories():
+    """Get preset hunt categories"""
+    return {
+        "preset": PRESET_CATEGORIES,
+        "message": "Available hunt categories"
+    }
+
+@api_router.post("/categories")
+async def save_category(user_id: str, name: str, keywords: List[str]):
+    """Save custom user category"""
+    try:
+        category = await category_manager.save_user_category(user_id, name, keywords)
+        return {
+            "status": "saved",
+            "category": category,
+            "message": f"Category '{name}' saved"
+        }
+    except Exception as e:
+        logger.error(f"Save category error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/my_hunts/{user_id}")
+async def get_my_hunts(user_id: str):
+    """Get user's saved categories and recent hunts"""
+    try:
+        categories = await category_manager.get_user_categories(user_id)
+        return {
+            "categories": categories,
+            "total": len(categories)
+        }
+    except Exception as e:
+        logger.error(f"Get my hunts error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/analyze")
+async def analyze_skill(skill: Dict[str, Any]):
+    """🧠 AI USE-CASE ANALYSIS - Analyze skill applications"""
+    try:
+        analysis = await use_case_analyzer.analyze(skill)
+        return {
+            "status": "analyzed",
+            "analysis": analysis,
+            "message": "Use-case analysis complete"
+        }
+    except Exception as e:
+        logger.error(f"Analysis error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @api_router.get("/hunt/results", response_model=List[HuntResult])
@@ -1037,10 +1137,9 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup_event():
-    """Seed database and start autonomous hunting on startup"""
+    """Seed database on startup"""
     await seed_database()
-    start_autonomous_hunting()
-    logger.info("🕷️ SkillHunter fully initialized - Autonomous hunting ACTIVE")
+    logger.info("🕷️ SkillHunter v1.1 initialized - On-demand category hunting READY")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
