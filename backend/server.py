@@ -1613,6 +1613,133 @@ class LiveRevenueTracker:
 
 live_revenue_tracker = LiveRevenueTracker()
 
+# ============ SKILL PACKAGE GENERATOR ============
+
+class SkillPackageGenerator:
+    """Generate self-contained deploy packages for Perplexity/Claude users"""
+    
+    def __init__(self):
+        self.api_key = os.environ.get('EMERGENT_LLM_KEY')
+    
+    def generate_package(self, skill: Dict[str, Any]) -> Dict[str, Any]:
+        """Generate complete self-contained package for a skill"""
+        tier = skill.get('riskTier', 'green')
+        
+        # Revenue estimate based on tier
+        revenue_map = {
+            'red': {'hourly': 1.19, 'daily': 28.50},
+            'yellow': {'hourly': 0.48, 'daily': 11.50},
+            'green': {'hourly': 0.19, 'daily': 4.50}
+        }
+        revenue = revenue_map.get(tier, revenue_map['green'])
+        
+        # Hardware requirements (minimal)
+        hardware = {
+            'minimum': 'Chromebook/laptop (2GB RAM)',
+            'recommended': 'Any modern device with browser',
+            'mobile': 'iOS/Android with Chrome/Safari'
+        }
+        
+        # Software requirements
+        software = {
+            'required': [
+                'Modern browser (Chrome/Safari/Firefox)',
+                'Internet connection'
+            ],
+            'optional': [
+                'Perplexity Pro ($20/mo) - faster responses',
+                'Claude.ai free tier - alternative'
+            ]
+        }
+        
+        # Generate Perplexity-ready prompt
+        perplexity_prompt = f"""Analyze and help me implement this AI skill:
+
+SKILL: {skill.get('title', skill.get('name'))}
+SOURCE: {skill.get('url', 'N/A')}
+DESCRIPTION: {skill.get('description', '')}
+
+TASKS:
+1. Explain what this tool does in simple terms
+2. List 3 practical use cases for beginners
+3. Provide step-by-step implementation guide
+4. Suggest free alternatives if any costs involved
+5. Estimate time to first results
+
+Keep response actionable and beginner-friendly."""
+
+        # Generate Claude-ready prompt
+        claude_prompt = f"""I want to deploy this AI skill for passive income:
+
+{skill.get('title', skill.get('name'))}
+
+Description: {skill.get('description', '')}
+Source: {skill.get('url', 'N/A')}
+
+Please provide:
+1. Simple explanation (ELI5)
+2. Step-by-step setup (max 5 steps)
+3. Expected results timeline
+4. Common issues + fixes
+5. Free tier optimization tips
+
+Make it actionable for someone with zero technical experience."""
+
+        # Setup steps
+        setup_steps = [
+            f"1. Copy the prompt below",
+            f"2. Go to perplexity.ai OR claude.ai",
+            f"3. Paste prompt → Click 'Run' or 'Send'",
+            f"4. Follow the AI's setup guide",
+            f"5. Check back in 24hrs for results"
+        ]
+        
+        # Troubleshooting
+        troubleshoot = [
+            {"issue": "API limit reached?", "fix": "Switch to free tier or wait 24hrs"},
+            {"issue": "Response too slow?", "fix": "Clear browser cache, try different model"},
+            {"issue": "Error message?", "fix": "Refresh page, re-paste prompt"},
+            {"issue": "No results?", "fix": "Check internet connection, try Claude instead"}
+        ]
+        
+        # Compatibility badges
+        compatibility = {
+            'perplexity': True,
+            'claude': True,
+            'gpt4': True,
+            'gemini': True,
+            'mobile': True
+        }
+        
+        return {
+            'skill_id': skill.get('id'),
+            'skill_name': skill.get('title', skill.get('name')),
+            'risk_tier': tier,
+            'revenue_estimate': revenue,
+            'hardware': hardware,
+            'software': software,
+            'setup_steps': setup_steps,
+            'perplexity_prompt': perplexity_prompt,
+            'claude_prompt': claude_prompt,
+            'troubleshoot': troubleshoot,
+            'compatibility': compatibility,
+            'estimated_setup_time': '5 minutes',
+            'time_to_first_results': '24-48 hours'
+        }
+    
+    async def generate_all_packages(self) -> List[Dict[str, Any]]:
+        """Generate packages for all skills"""
+        all_skills = await db.hunt_results.find({}).to_list(200)
+        packages = []
+        
+        for skill in all_skills:
+            package = self.generate_package(skill)
+            packages.append(package)
+        
+        return packages
+
+package_generator = SkillPackageGenerator()
+
 # ============ GREY SKILLS BOOSTING ============
 
 def calculate_relevance_score(skill: Dict[str, Any], query: str, power_user_mode: bool) -> float:
@@ -2257,6 +2384,43 @@ async def undeploy_skill(skill_id: str):
         return result
     except Exception as e:
         logger.error(f"Undeploy error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ============ SKILL PACKAGE ENDPOINTS ============
+
+@api_router.get("/package/{skill_id}")
+async def get_skill_package(skill_id: str):
+    """📦 Get complete self-contained package for a skill"""
+    try:
+        skill = await db.hunt_results.find_one({'id': skill_id})
+        if not skill:
+            raise HTTPException(status_code=404, detail="Skill not found")
+        
+        package = package_generator.generate_package(skill)
+        return {
+            "status": "success",
+            "package": package,
+            "message": f"📦 Package ready for {package['skill_name']}"
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Package error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/packages/all")
+async def get_all_packages():
+    """📦 Get all skill packages"""
+    try:
+        packages = await package_generator.generate_all_packages()
+        return {
+            "status": "success",
+            "packages": packages,
+            "count": len(packages),
+            "message": f"📦 {len(packages)} packages ready"
+        }
+    except Exception as e:
+        logger.error(f"All packages error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 # ============ SYNTHESIS ENGINE ENDPOINTS ============
