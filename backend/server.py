@@ -1217,6 +1217,186 @@ class RevenueCalculator:
 
 revenue_calculator = RevenueCalculator()
 
+# ============ SKILL SYNTHESIS ENGINE ============
+
+class SkillSynthesisEngine:
+    """Synthesize multiple raw skills into deployable 'mutant' super-skills"""
+    
+    def __init__(self):
+        self.api_key = os.environ.get('EMERGENT_LLM_KEY')
+    
+    async def synthesize(self, skill_ids: List[str]) -> Dict[str, Any]:
+        """Combine 3-5 raw skills into 1 mutant super-skill"""
+        try:
+            # Fetch skills from database
+            skills = []
+            for skill_id in skill_ids[:5]:  # Max 5 skills
+                skill = await db.hunt_results.find_one({'id': skill_id})
+                if skill:
+                    skills.append(skill)
+            
+            if len(skills) < 2:
+                return {"error": "Need at least 2 skills to synthesize"}
+            
+            # Prepare skill summaries
+            skill_summaries = []
+            for s in skills:
+                skill_summaries.append({
+                    "name": s.get('title', s.get('name')),
+                    "description": s.get('description', '')[:300],
+                    "tier": s.get('riskTier'),
+                    "source": s.get('source')
+                })
+            
+            # Use AI to synthesize
+            chat = LlmChat(
+                api_key=self.api_key,
+                session_id=f"synth-{uuid.uuid4()}",
+                system_message="""You are the Skill Synthesis Engine. Combine multiple AI skills into ONE powerful "mutant" super-skill.
+
+SYNTHESIS RULES:
+1. Identify complementary patterns between skills
+2. Merge overlapping functionality
+3. Eliminate redundancies  
+4. Generate a unified skill that is MORE POWERFUL than the sum of parts
+5. Calculate revenue boost (typically 1.5x-2.5x combined raw skills)
+
+OUTPUT JSON:
+{
+  "mutant_name": "CombinedSkillName",
+  "mutant_description": "What this combined skill does",
+  "synthesis_logic": "How the skills were combined",
+  "risk_tier": "red/yellow/green",
+  "revenue_multiplier": 2.1,
+  "daily_revenue_estimate": 187,
+  "components": ["skill1", "skill2", "skill3"],
+  "perplexity_collection": {
+    "name": "Mutant: CombinedSkillName",
+    "description": "...",
+    "import_instructions": "..."
+  },
+  "grey_man_config": {
+    "auto_deploy": true,
+    "schedule": "*/30 * * * *",
+    "monitor_revenue": true
+  },
+  "enhancements": ["Enhancement 1", "Enhancement 2", "Enhancement 3"]
+}"""
+            ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+            
+            user_message = UserMessage(
+                text=f"""Synthesize these {len(skills)} skills into ONE mutant super-skill:
+
+SKILLS TO COMBINE:
+{json.dumps(skill_summaries, indent=2)}
+
+Merge them into a powerful unified skill. Return JSON only."""
+            )
+            
+            response = await chat.send_message(user_message)
+            
+            # Parse response
+            response_text = response.strip()
+            if '```json' in response_text:
+                response_text = response_text.split('```json')[1].split('```')[0].strip()
+            elif '```' in response_text:
+                response_text = response_text.split('```')[1].split('```')[0].strip()
+            
+            mutant = json.loads(response_text)
+            
+            # Save mutant to database
+            mutant_doc = {
+                "id": str(uuid.uuid4()),
+                "type": "mutant",
+                "name": mutant.get("mutant_name"),
+                "description": mutant.get("mutant_description"),
+                "synthesisLogic": mutant.get("synthesis_logic"),
+                "riskTier": mutant.get("risk_tier", "red"),
+                "revenueMultiplier": mutant.get("revenue_multiplier", 1.5),
+                "dailyRevenue": mutant.get("daily_revenue_estimate", 100),
+                "components": skill_ids,
+                "componentNames": [s.get('title', s.get('name')) for s in skills],
+                "perplexityCollection": mutant.get("perplexity_collection"),
+                "greyManConfig": mutant.get("grey_man_config"),
+                "enhancements": mutant.get("enhancements", []),
+                "createdAt": datetime.utcnow().isoformat()
+            }
+            
+            await db.mutant_skills.insert_one(mutant_doc)
+            logger.info(f"Synthesized mutant: {mutant_doc['name']} from {len(skills)} skills")
+            
+            return {
+                "status": "synthesized",
+                "mutant": mutant_doc,
+                "message": f"🧬 Created mutant '{mutant_doc['name']}' with {mutant_doc['revenueMultiplier']}x revenue boost"
+            }
+            
+        except Exception as e:
+            logger.error(f"Synthesis error: {e}")
+            return {"error": str(e)}
+    
+    async def auto_synthesize_clusters(self) -> List[Dict[str, Any]]:
+        """Auto-detect skill clusters and synthesize top 5 mutants"""
+        try:
+            # Get all skills grouped by category keywords
+            all_skills = await db.hunt_results.find({}).to_list(100)
+            
+            clusters = {
+                "money": [],
+                "scrapers": [],
+                "automation": [],
+                "research": [],
+                "jailbreak": []
+            }
+            
+            # Classify skills into clusters
+            for skill in all_skills:
+                text = f"{skill.get('title', '')} {skill.get('description', '')}".lower()
+                
+                if any(kw in text for kw in ['trading', 'arb', 'money', 'crypto', 'profit']):
+                    clusters["money"].append(skill)
+                elif any(kw in text for kw in ['scraper', 'crawler', 'bot', 'spider']):
+                    clusters["scrapers"].append(skill)
+                elif any(kw in text for kw in ['automation', 'workflow', 'agent', 'task']):
+                    clusters["automation"].append(skill)
+                elif any(kw in text for kw in ['research', 'paper', 'academic', 'arxiv']):
+                    clusters["research"].append(skill)
+                elif any(kw in text for kw in ['jailbreak', 'bypass', 'unlock']):
+                    clusters["jailbreak"].append(skill)
+            
+            # Synthesize top clusters with 3+ skills
+            mutants = []
+            for cluster_name, cluster_skills in clusters.items():
+                if len(cluster_skills) >= 3:
+                    # Take top 5 from cluster
+                    skill_ids = [s['id'] for s in cluster_skills[:5]]
+                    result = await self.synthesize(skill_ids)
+                    if result.get('mutant'):
+                        mutants.append(result['mutant'])
+            
+            return mutants
+            
+        except Exception as e:
+            logger.error(f"Auto-synthesis error: {e}")
+            return []
+    
+    async def get_all_mutants(self) -> List[Dict[str, Any]]:
+        """Get all synthesized mutant skills"""
+        try:
+            mutants = await db.mutant_skills.find({}).sort('createdAt', -1).to_list(50)
+            # Convert ObjectId to string for JSON serialization
+            for m in mutants:
+                if '_id' in m:
+                    m['_id'] = str(m['_id'])
+                if 'createdAt' in m and hasattr(m['createdAt'], 'isoformat'):
+                    m['createdAt'] = m['createdAt'].isoformat()
+            return mutants
+        except Exception as e:
+            logger.error(f"Get mutants error: {e}")
+            return []
+
+synthesis_engine = SkillSynthesisEngine()
+
 # ============ GREY SKILLS BOOSTING ============
 
 def calculate_relevance_score(skill: Dict[str, Any], query: str, power_user_mode: bool) -> float:
@@ -1765,6 +1945,113 @@ Be thorough but practical. Focus on real-world usage."""
         raise
     except Exception as e:
         logger.error(f"Deploy package error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ============ SYNTHESIS ENGINE ENDPOINTS ============
+
+@api_router.post("/synthesize")
+async def synthesize_skills(request: Dict[str, Any]):
+    """🧬 Synthesize multiple skills into one mutant super-skill"""
+    try:
+        skill_ids = request.get('skill_ids', [])
+        if len(skill_ids) < 2:
+            raise HTTPException(status_code=400, detail="Need at least 2 skills to synthesize")
+        
+        result = await synthesis_engine.synthesize(skill_ids)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Synthesis error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/synthesize/auto")
+async def auto_synthesize():
+    """🧬 Auto-detect clusters and synthesize top mutants"""
+    try:
+        mutants = await synthesis_engine.auto_synthesize_clusters()
+        return {
+            "status": "complete",
+            "mutants": mutants,
+            "count": len(mutants),
+            "message": f"🧬 Generated {len(mutants)} mutant super-skills"
+        }
+    except Exception as e:
+        logger.error(f"Auto-synthesis error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/mutants")
+async def get_mutants():
+    """🧬 Get all synthesized mutant skills"""
+    try:
+        mutants = await synthesis_engine.get_all_mutants()
+        return {
+            "status": "success",
+            "mutants": mutants,
+            "count": len(mutants),
+            "message": f"🧬 {len(mutants)} mutant skills available"
+        }
+    except Exception as e:
+        logger.error(f"Get mutants error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/clusters")
+async def get_skill_clusters():
+    """📊 Get skill clusters for synthesis UI"""
+    try:
+        all_skills = await db.hunt_results.find({}).to_list(100)
+        
+        clusters = {
+            "money": {"name": "Money Makers", "icon": "💰", "skills": [], "potential_revenue": 0},
+            "scrapers": {"name": "Scrapers & Bots", "icon": "🕷️", "skills": [], "potential_revenue": 0},
+            "automation": {"name": "Automation", "icon": "⚙️", "skills": [], "potential_revenue": 0},
+            "research": {"name": "Research", "icon": "🔬", "skills": [], "potential_revenue": 0},
+            "jailbreak": {"name": "Jailbreaks", "icon": "🔓", "skills": [], "potential_revenue": 0},
+        }
+        
+        for skill in all_skills:
+            text = f"{skill.get('title', '')} {skill.get('description', '')}".lower()
+            skill_summary = {
+                "id": skill.get('id'),
+                "title": skill.get('title'),
+                "riskTier": skill.get('riskTier'),
+                "source": skill.get('source')
+            }
+            
+            revenue = revenue_calculator.calculate_skill_revenue(skill)
+            
+            if any(kw in text for kw in ['trading', 'arb', 'money', 'crypto', 'profit']):
+                clusters["money"]["skills"].append(skill_summary)
+                clusters["money"]["potential_revenue"] += revenue['daily_avg']
+            elif any(kw in text for kw in ['scraper', 'crawler', 'bot', 'spider']):
+                clusters["scrapers"]["skills"].append(skill_summary)
+                clusters["scrapers"]["potential_revenue"] += revenue['daily_avg']
+            elif any(kw in text for kw in ['automation', 'workflow', 'agent', 'task']):
+                clusters["automation"]["skills"].append(skill_summary)
+                clusters["automation"]["potential_revenue"] += revenue['daily_avg']
+            elif any(kw in text for kw in ['research', 'paper', 'academic', 'arxiv']):
+                clusters["research"]["skills"].append(skill_summary)
+                clusters["research"]["potential_revenue"] += revenue['daily_avg']
+            elif any(kw in text for kw in ['jailbreak', 'bypass', 'unlock']):
+                clusters["jailbreak"]["skills"].append(skill_summary)
+                clusters["jailbreak"]["potential_revenue"] += revenue['daily_avg']
+        
+        # Calculate synthesis potential (1.5x-2.5x boost)
+        for cluster_key, cluster in clusters.items():
+            if len(cluster["skills"]) >= 3:
+                cluster["synthesis_potential"] = round(cluster["potential_revenue"] * 2.0, 2)
+                cluster["can_synthesize"] = True
+            else:
+                cluster["synthesis_potential"] = 0
+                cluster["can_synthesize"] = False
+        
+        return {
+            "status": "success",
+            "clusters": clusters,
+            "message": f"📊 Found {sum(len(c['skills']) for c in clusters.values())} clustered skills"
+        }
+    except Exception as e:
+        logger.error(f"Get clusters error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 # Include the router in the main app

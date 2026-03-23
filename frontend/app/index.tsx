@@ -90,6 +90,8 @@ export default function NeuralCoreV3() {
   const [deployPackage, setDeployPackage] = useState<DeployPackage | null>(null);
   const [revenueData, setRevenueData] = useState<RevenueData | null>(null);
   const [stats, setStats] = useState<any>(null);
+  const [mutants, setMutants] = useState<any[]>([]);
+  const [clusters, setClusters] = useState<any>(null);
   
   // UI state
   const [isLoading, setIsLoading] = useState(true);
@@ -160,6 +162,7 @@ export default function NeuralCoreV3() {
       loadSkills(),
       loadStats(),
       loadRevenue(),
+      loadMutants(),
     ]);
     setIsLoading(false);
   };
@@ -192,6 +195,16 @@ export default function NeuralCoreV3() {
       setRevenueData(data.dashboard);
     } catch (error) {
       console.error('Error loading revenue:', error);
+    }
+  };
+  
+  const loadMutants = async () => {
+    try {
+      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/mutants`);
+      const data = await response.json();
+      setMutants(data.mutants || []);
+    } catch (error) {
+      console.error('Error loading mutants:', error);
     }
   };
   
@@ -489,6 +502,35 @@ export default function NeuralCoreV3() {
               🕷️ HUNTING: HN • GitHub • Reddit • 4chan • X • arXiv • ProductHunt
             </Text>
           </LinearGradient>
+        </View>
+      )}
+
+      {/* Mutants Section (if any) */}
+      {mutants.length > 0 && (
+        <View style={styles.mutantsSection}>
+          <Text style={styles.mutantsTitle}>🧬 Mutant Super-Skills</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            {mutants.map((mutant, idx) => (
+              <View key={idx} style={styles.mutantCard}>
+                <LinearGradient
+                  colors={['rgba(139, 92, 246, 0.3)', 'rgba(124, 58, 237, 0.2)']}
+                  style={styles.mutantCardGradient}
+                >
+                  <View style={styles.mutantBadge}>
+                    <Text style={styles.mutantBadgeText}>🧬 MUTANT</Text>
+                  </View>
+                  <Text style={styles.mutantName} numberOfLines={2}>{mutant.name}</Text>
+                  <View style={styles.mutantStats}>
+                    <Text style={styles.mutantRevenue}>${mutant.dailyRevenue}/day</Text>
+                    <Text style={styles.mutantBoost}>{mutant.revenueMultiplier}x boost</Text>
+                  </View>
+                  <Text style={styles.mutantComponents}>
+                    {mutant.componentNames?.length || 0} skills merged
+                  </Text>
+                </LinearGradient>
+              </View>
+            ))}
+          </ScrollView>
         </View>
       )}
 
@@ -1077,6 +1119,71 @@ const styles = StyleSheet.create({
   },
   gridBottom: {
     height: 40,
+  },
+  
+  // Mutants Section
+  mutantsSection: {
+    paddingHorizontal: 16,
+    marginBottom: 20,
+  },
+  mutantsTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#a78bfa',
+    marginBottom: 12,
+  },
+  mutantCard: {
+    width: 200,
+    marginRight: 12,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  mutantCardGradient: {
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.3)',
+    minHeight: 140,
+  },
+  mutantBadge: {
+    backgroundColor: 'rgba(139, 92, 246, 0.4)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    alignSelf: 'flex-start',
+    marginBottom: 8,
+  },
+  mutantBadgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  mutantName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#fff',
+    marginBottom: 8,
+    lineHeight: 18,
+  },
+  mutantStats: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  mutantRevenue: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#10b981',
+  },
+  mutantBoost: {
+    fontSize: 12,
+    color: '#a78bfa',
+    fontWeight: '600',
+  },
+  mutantComponents: {
+    fontSize: 11,
+    color: 'rgba(255,255,255,0.5)',
   },
   
   // Neural Card
