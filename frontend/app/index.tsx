@@ -93,6 +93,7 @@ export default function NeuralCoreV3() {
   const [mutants, setMutants] = useState<any[]>([]);
   const [clusters, setClusters] = useState<any>(null);
   const [rankings, setRankings] = useState<any>(null);
+  const [liveEarnings, setLiveEarnings] = useState<any>(null);
   
   // UI state
   const [isLoading, setIsLoading] = useState(true);
@@ -219,6 +220,23 @@ export default function NeuralCoreV3() {
       console.error('Error loading rankings:', error);
     }
   };
+  
+  const loadLiveEarnings = async () => {
+    try {
+      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/live/earnings`);
+      const data = await response.json();
+      setLiveEarnings(data.earnings);
+    } catch (error) {
+      console.error('Error loading live earnings:', error);
+    }
+  };
+  
+  // Refresh live earnings every 30 seconds
+  useEffect(() => {
+    loadLiveEarnings();
+    const interval = setInterval(loadLiveEarnings, 30000);
+    return () => clearInterval(interval);
+  }, []);
   
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -514,6 +532,28 @@ export default function NeuralCoreV3() {
             <Text style={styles.huntingText}>
               🕷️ HUNTING: HN • GitHub • Reddit • 4chan • X • arXiv • ProductHunt
             </Text>
+          </LinearGradient>
+        </View>
+      )}
+
+      {/* Live Earnings Banner - ITERATION 8 */}
+      {liveEarnings && liveEarnings.deployed_count > 0 && (
+        <View style={styles.liveEarningsBanner}>
+          <LinearGradient
+            colors={['rgba(239, 68, 68, 0.2)', 'rgba(220, 38, 38, 0.15)']}
+            style={styles.liveEarningsGradient}
+          >
+            <Animated.View style={[styles.liveIndicator, { transform: [{ scale: pulseAnim }] }]} />
+            <View style={styles.liveEarningsInfo}>
+              <Text style={styles.liveEarningsLabel}>🔴 LIVE EARNINGS</Text>
+              <Text style={styles.liveEarningsValue}>
+                ${liveEarnings.total_earned_simulated?.toFixed(2)} earned
+              </Text>
+            </View>
+            <View style={styles.liveEarningsRate}>
+              <Text style={styles.liveRateValue}>${liveEarnings.total_hourly_rate}/hr</Text>
+              <Text style={styles.liveRateLabel}>{liveEarnings.deployed_count} skills running</Text>
+            </View>
           </LinearGradient>
         </View>
       )}
@@ -1078,18 +1118,19 @@ const styles = StyleSheet.create({
     paddingLeft: 16,
   },
   categoryContainer: {
-    gap: 10,
-    paddingRight: 16,
+    gap: 8,
+    paddingRight: 32,
   },
   categoryPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 16,
+    gap: 4,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.1)',
+    minWidth: 80,
   },
   categoryPillActive: {
     borderColor: 'rgba(255,255,255,0.3)',
@@ -1206,6 +1247,54 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   
+  // Live Earnings Banner (Iteration 8)
+  liveEarningsBanner: {
+    marginHorizontal: 16,
+    marginBottom: 12,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  liveEarningsGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.3)',
+    gap: 10,
+  },
+  liveIndicator: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#ef4444',
+  },
+  liveEarningsInfo: {
+    flex: 1,
+  },
+  liveEarningsLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#ef4444',
+  },
+  liveEarningsValue: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#fff',
+  },
+  liveEarningsRate: {
+    alignItems: 'flex-end',
+  },
+  liveRateValue: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#10b981',
+  },
+  liveRateLabel: {
+    fontSize: 10,
+    color: 'rgba(255,255,255,0.5)',
+  },
+  
   // Mutants Section
   mutantsSection: {
     paddingHorizontal: 16,
@@ -1273,9 +1362,10 @@ const styles = StyleSheet.create({
   
   // Neural Card
   neuralCard: {
-    width: (SCREEN_WIDTH - 44) / 2,
+    width: SCREEN_WIDTH > 500 ? (SCREEN_WIDTH - 44) / 2 : SCREEN_WIDTH - 32,
     borderRadius: 16,
     overflow: 'hidden',
+    marginBottom: 12,
   },
   neuralCardGradient: {
     padding: 14,
