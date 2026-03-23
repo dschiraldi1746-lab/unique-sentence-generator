@@ -51,61 +51,62 @@ interface HuntResult {
 
 export default function SkillHunterHome() {
   const [searchQuery, setSearchQuery] = useState('');
-  const [skills, setSkills] = useState<Skill[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState('search');
-  const [powerUserMode, setPowerUserMode] = useState(false);
-  const [discoverSkills, setDiscoverSkills] = useState<Skill[]>([]);
   const [huntResults, setHuntResults] = useState<HuntResult[]>([]);
   const [isHunting, setIsHunting] = useState(false);
   const [huntQuery, setHuntQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [powerUserMode, setPowerUserMode] = useState(true); // Default ON for grey boost
+  const [moralsOff, setMoralsOff] = useState(true); // Grey-first mode
 
-  // Load discover feed on mount
+  // Load hunt results on mount
   useEffect(() => {
-    console.log('Component mounted, loading discover feed');
-    loadDiscoverFeed();
+    console.log('SkillHunter mounted - Loading hunt results');
     loadHuntResults();
+    // Auto-hunt trending on mount
+    autoHunt();
   }, []);
-  
-  // Debug active tab changes
-  useEffect(() => {
-    console.log('Active tab changed to:', activeTab);
-  }, [activeTab]);
+
+  const autoHunt = async () => {
+    const trendingQueries = ['sushi scraper', 'AI agent', 'automation'];
+    const randomQuery = trendingQueries[Math.floor(Math.random() * trendingQueries.length)];
+    setHuntQuery(randomQuery);
+    await handleHunt(randomQuery);
+  };
 
   const loadHuntResults = async () => {
     try {
-      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/hunt/results?limit=20`);
+      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/hunt/results?limit=50`);
       const data = await response.json();
-      console.log('Hunt results loaded:', data.length);
+      console.log('Hunt results loaded:', data.length, 'skills');
       setHuntResults(data);
     } catch (error) {
       console.error('Error loading hunt results:', error);
     }
   };
 
-  const handleHunt = async () => {
-    if (!huntQuery.trim()) return;
+  const handleHunt = async (customQuery?: string) => {
+    const query = customQuery || huntQuery;
+    if (!query.trim()) return;
 
     setIsHunting(true);
     try {
-      console.log('Starting hunt for:', huntQuery);
+      console.log('Starting hunt for:', query);
       const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/hunt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          query: huntQuery,
+          query: query,
           sources: ['hackernews', 'github'],
-          limit: 5,
+          limit: 10,
         }),
       });
 
       const data = await response.json();
-      console.log('Hunt complete:', data);
+      console.log('Hunt complete:', data.message);
       
       // Reload hunt results
       await loadHuntResults();
-      setHuntQuery('');
+      if (!customQuery) setHuntQuery('');
     } catch (error) {
       console.error('Hunt error:', error);
     } finally {
@@ -516,99 +517,136 @@ export default function SkillHunterHome() {
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#0c0c0c" />
 
-      {/* Main Content */}
-      <View style={styles.mainContent}>
-        {(() => {
-          console.log('Rendering main content, activeTab:', activeTab);
-          if (activeTab === 'search') return renderSearchTab();
-          if (activeTab === 'discover') return renderDiscoverTab();
-          if (activeTab === 'hunt') return renderHuntTab();
-          if (activeTab === 'favorites') return renderFavoritesTab();
-          if (activeTab === 'profile') return renderProfileTab();
-          return renderSearchTab();
-        })()}
-      </View>
+      {/* Single Hunt Screen - Full Page */}
+      <View style={styles.huntScreen}>
+        {/* Header */}
+        <View style={styles.huntHeader}>
+          <Text style={styles.huntTitle}>🕷️ SKILL HUNT</Text>
+          <Text style={styles.huntSubtitle}>Autonomous grey-first AI discovery</Text>
+        </View>
 
-      {/* Bottom Navigation */}
-      <View style={styles.bottomNav}>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => setActiveTab('search')}
-        >
-          <Ionicons
-            name={activeTab === 'search' ? 'search' : 'search-outline'}
-            size={24}
-            color={activeTab === 'search' ? '#60a5fa' : '#6b7280'}
-          />
-          <Text
-            style={[
-              styles.navLabel,
-              activeTab === 'search' && styles.navLabelActive,
-            ]}
+        {/* Hunt Controls */}
+        <View style={styles.huntControlsRow}>
+          <View style={styles.huntInputWrapper}>
+            <Ionicons name="flash" size={20} color="#ef4444" style={styles.huntIcon} />
+            <TextInput
+              style={styles.huntInput}
+              placeholder="sushi scraper | IEP agent | 4chan grey"
+              placeholderTextColor="#6b7280"
+              value={huntQuery}
+              onChangeText={setHuntQuery}
+              onSubmitEditing={() => handleHunt()}
+            />
+          </View>
+          <TouchableOpacity
+            style={[styles.huntNowButton, isHunting && styles.huntingButton]}
+            onPress={() => handleHunt()}
+            disabled={isHunting}
           >
-            Search
+            {isHunting ? (
+              <ActivityIndicator size="small" color="#ffffff" />
+            ) : (
+              <Text style={styles.huntNowText}>Hunt</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {/* Power Mode Toggle */}
+        <TouchableOpacity
+          style={styles.powerToggle}
+          onPress={() => setPowerUserMode(!powerUserMode)}
+        >
+          <View style={styles.powerToggleLeft}>
+            <Ionicons
+              name={powerUserMode ? 'flash' : 'flash-outline'}
+              size={18}
+              color={powerUserMode ? '#ef4444' : '#6b7280'}
+            />
+            <Text style={[styles.powerToggleText, powerUserMode && styles.powerToggleActive]}>
+              Power Mode {powerUserMode ? 'ON' : 'OFF'}
+            </Text>
+          </View>
+          <Text style={styles.powerToggleHint}>
+            {powerUserMode ? '🔴 Grey +50% boost' : 'Boost grey skills'}
           </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => setActiveTab('discover')}
-        >
-          <Ionicons
-            name={activeTab === 'discover' ? 'sparkles' : 'sparkles-outline'}
-            size={24}
-            color={activeTab === 'discover' ? '#60a5fa' : '#6b7280'}
-          />
-          <Text
-            style={[
-              styles.navLabel,
-              activeTab === 'discover' && styles.navLabelActive,
-            ]}
-          >
-            Discover
-          </Text>
-        </TouchableOpacity>
+        {/* Hunting Indicator */}
+        {isHunting && (
+          <View style={styles.liveHuntIndicator}>
+            <View style={styles.liveDot} />
+            <Text style={styles.liveText}>
+              🟢 HUNTING... HN/Reddit/4chan/GitHub/X
+            </Text>
+          </View>
+        )}
 
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => {
-            console.log('Hunt tab clicked, setting activeTab to hunt');
-            setActiveTab('hunt');
-          }}
-        >
-          <Ionicons
-            name={activeTab === 'hunt' ? 'flash' : 'flash-outline'}
-            size={24}
-            color={activeTab === 'hunt' ? '#ef4444' : '#6b7280'}
-          />
-          <Text
-            style={[
-              styles.navLabel,
-              activeTab === 'hunt' && { color: '#ef4444' },
-            ]}
-          >
-            Hunt
-          </Text>
-        </TouchableOpacity>
+        {/* Live Feed */}
+        <ScrollView style={styles.huntFeed} showsVerticalScrollIndicator={false}>
+          {huntResults.length > 0 ? (
+            <>
+              <View style={styles.feedHeader}>
+                <Text style={styles.feedTitle}>
+                  🎯 {huntResults.length} SKILLS HUNTED
+                </Text>
+                <Text style={styles.feedSubtitle}>Sorted by grey power</Text>
+              </View>
+              
+              {huntResults.map((result) => (
+                <View key={result.id} style={styles.skillHuntCard}>
+                  {/* Risk Badge + Title */}
+                  <View style={styles.cardHeader}>
+                    <View
+                      style={[
+                        styles.largeBadge,
+                        { backgroundColor: getRiskColor(result.riskTier) },
+                      ]}
+                    >
+                      <Text style={styles.largeBadgeText}>
+                        {result.riskTier === 'red' ? '🔴' : result.riskTier === 'yellow' ? '🟡' : '🟢'}
+                        {' '}{getRiskLabel(result.riskTier)}
+                      </Text>
+                    </View>
+                    <Text style={styles.sourceTag}>{result.source}</Text>
+                  </View>
 
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => setActiveTab('profile')}
-        >
-          <Ionicons
-            name={activeTab === 'profile' ? 'person' : 'person-outline'}
-            size={24}
-            color={activeTab === 'profile' ? '#60a5fa' : '#6b7280'}
-          />
-          <Text
-            style={[
-              styles.navLabel,
-              activeTab === 'profile' && styles.navLabelActive,
-            ]}
-          >
-            Profile
-          </Text>
-        </TouchableOpacity>
+                  <Text style={styles.cardTitle}>{result.title}</Text>
+                  <Text style={styles.cardDescription} numberOfLines={3}>
+                    {result.description}
+                  </Text>
+
+                  {/* Action Buttons */}
+                  <View style={styles.cardActions}>
+                    <TouchableOpacity
+                      style={styles.copyJsonButton}
+                      onPress={() =>
+                        copyToClipboard(
+                          JSON.stringify(result.perplexityFormat, null, 2),
+                          result.id
+                        )
+                      }
+                    >
+                      <Ionicons name="copy-outline" size={16} color="#60a5fa" />
+                      <Text style={styles.copyJsonText}>
+                        {copiedId === result.id ? '✓ Copied!' : 'Copy Perplexity JSON'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+              
+              <View style={styles.feedBottom} />
+            </>
+          ) : (
+            <View style={styles.emptyHunt}>
+              <Ionicons name="telescope-outline" size={64} color="#374151" />
+              <Text style={styles.emptyHuntTitle}>Starting autonomous hunt...</Text>
+              <Text style={styles.emptyHuntHint}>
+                Try: "sushi scraper" | "4chan agent" | "grey automation"
+              </Text>
+            </View>
+          )}
+        </ScrollView>
       </View>
     </View>
   );
@@ -619,36 +657,30 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0c0c0c',
   },
-  mainContent: {
+  huntScreen: {
     flex: 1,
     paddingTop: 50,
-  },
-  tabContent: {
-    flex: 1,
     paddingHorizontal: 16,
   },
-  searchHeader: {
-    marginBottom: 24,
+  huntHeader: {
+    marginBottom: 20,
   },
-  discoverHeader: {
-    marginBottom: 24,
-  },
-  title: {
-    fontSize: 28,
+  huntTitle: {
+    fontSize: 32,
     fontWeight: 'bold',
     color: '#ffffff',
     marginBottom: 4,
   },
-  subtitle: {
+  huntSubtitle: {
     fontSize: 14,
     color: '#9ca3af',
   },
-  searchContainer: {
+  huntControlsRow: {
     flexDirection: 'row',
     gap: 8,
-    marginBottom: 16,
+    marginBottom: 12,
   },
-  searchInputWrapper: {
+  huntInputWrapper: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -658,28 +690,32 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#2a2a2a',
   },
-  searchIcon: {
+  huntIcon: {
     marginRight: 8,
   },
-  searchInput: {
+  huntInput: {
     flex: 1,
     height: 48,
     color: '#ffffff',
-    fontSize: 16,
+    fontSize: 15,
   },
-  searchButton: {
-    backgroundColor: '#60a5fa',
+  huntNowButton: {
+    backgroundColor: '#ef4444',
     paddingHorizontal: 24,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
+    minWidth: 80,
   },
-  searchButtonText: {
+  huntingButton: {
+    opacity: 0.7,
+  },
+  huntNowText: {
     color: '#ffffff',
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
   },
-  powerModeToggle: {
+  powerToggle: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -690,33 +726,60 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#2a2a2a',
   },
-  powerModeLeft: {
+  powerToggleLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  powerModeText: {
+  powerToggleText: {
     color: '#9ca3af',
     fontSize: 14,
     fontWeight: '600',
   },
-  powerModeTextActive: {
+  powerToggleActive: {
     color: '#ef4444',
   },
-  powerModeHint: {
+  powerToggleHint: {
     color: '#6b7280',
     fontSize: 12,
   },
-  resultsScroll: {
+  liveHuntIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#064e3b',
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: 16,
+    gap: 8,
+  },
+  liveDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#10b981',
+  },
+  liveText: {
+    color: '#10b981',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  huntFeed: {
     flex: 1,
   },
-  resultsHeader: {
-    color: '#9ca3af',
-    fontSize: 14,
-    marginBottom: 12,
-    fontWeight: '600',
+  feedHeader: {
+    marginBottom: 16,
   },
-  skillCard: {
+  feedTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#ffffff',
+    marginBottom: 2,
+  },
+  feedSubtitle: {
+    fontSize: 13,
+    color: '#9ca3af',
+  },
+  skillHuntCard: {
     backgroundColor: '#1f1f1f',
     borderRadius: 16,
     padding: 16,
@@ -724,248 +787,78 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#2a2a2a',
   },
-  skillHeader: {
-    marginBottom: 12,
-  },
-  skillTitleRow: {
+  cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    marginBottom: 12,
   },
-  skillName: {
+  largeBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  largeBadgeText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: 'bold',
+  },
+  sourceTag: {
+    color: '#60a5fa',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  cardTitle: {
     fontSize: 18,
     fontWeight: 'bold',
     color: '#ffffff',
-    flex: 1,
-    marginRight: 8,
+    marginBottom: 8,
   },
-  riskBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  riskBadgeText: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: 'bold',
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  platform: {
-    color: '#60a5fa',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  separator: {
-    color: '#6b7280',
-    fontSize: 13,
-  },
-  category: {
-    color: '#9ca3af',
-    fontSize: 13,
-  },
-  summary: {
+  cardDescription: {
     color: '#d1d5db',
     fontSize: 14,
     lineHeight: 20,
     marginBottom: 12,
   },
-  tagsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 12,
-  },
-  tag: {
-    backgroundColor: '#2a2a2a',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  tagText: {
-    color: '#9ca3af',
-    fontSize: 12,
-  },
-  skillFooter: {
+  cardActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: '#2a2a2a',
   },
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  ratingText: {
-    color: '#9ca3af',
-    fontSize: 13,
-  },
-  viewButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  viewButtonText: {
-    color: '#60a5fa',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 12,
-  },
-  loadingText: {
-    color: '#9ca3af',
-    fontSize: 14,
-  },
-  emptyState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 12,
-  },
-  emptyStateText: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  emptyStateHint: {
-    color: '#6b7280',
-    fontSize: 14,
-  },
-  profileCard: {
-    backgroundColor: '#1f1f1f',
-    borderRadius: 16,
-    padding: 16,
-    gap: 16,
-    borderWidth: 1,
-    borderColor: '#2a2a2a',
-  },
-  profileItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-  },
-  profileItemText: {
-    flex: 1,
-  },
-  profileItemTitle: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  profileItemSubtitle: {
-    color: '#9ca3af',
-    fontSize: 14,
-  },
-  bottomNav: {
-    flexDirection: 'row',
-    backgroundColor: '#1f1f1f',
-    borderTopWidth: 1,
-    borderTopColor: '#2a2a2a',
-    paddingBottom: 8,
-    paddingTop: 8,
-  },
-  navItem: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 8,
-  },
-  navLabel: {
-    color: '#6b7280',
-    fontSize: 12,
-    marginTop: 4,
-  },
-  navLabelActive: {
-    color: '#60a5fa',
-  },
-  bottomSpacer: {
-    height: 20,
-  },
-  huntControls: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 16,
-  },
-  huntButton: {
-    backgroundColor: '#ef4444',
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    minWidth: 100,
-  },
-  huntButtonActive: {
-    opacity: 0.7,
-  },
-  huntButtonText: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  huntingIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1f2937',
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 16,
-    gap: 8,
-  },
-  huntingDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#10b981',
-  },
-  huntingText: {
-    color: '#10b981',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  huntCard: {
-    backgroundColor: '#1f1f1f',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#2a2a2a',
-  },
-  huntActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#2a2a2a',
-  },
-  perplexityButton: {
+  copyJsonButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     backgroundColor: '#1e3a8a',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
   },
-  perplexityButtonText: {
+  copyJsonText: {
     color: '#60a5fa',
     fontSize: 13,
     fontWeight: '600',
   },
-  urlButton: {
-    padding: 8,
+  emptyHunt: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 16,
+    paddingTop: 100,
+  },
+  emptyHuntTitle: {
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  emptyHuntHint: {
+    color: '#6b7280',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  feedBottom: {
+    height: 40,
   },
 });
