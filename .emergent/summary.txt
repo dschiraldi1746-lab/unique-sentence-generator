@@ -1,0 +1,147 @@
+<analysis>**original_problem_statement**: 
+The user wants to build SkillHunter (evolving into WebSkillVacuum v2.0), a compliance-first, self-improving AI agent mobile app for safely discovering and importing AI skills/subagents across the web. The app serves as a grey-skill predator, aggressively hunting for boundary-pushing AI tools, scrapers, jailbreaks, and automation scripts across multiple platforms (HackerNews, GitHub, Reddit, 4chan). The app categorizes these into Risk Tiers (Green, Yellow, and Red/Power User) using Claude AI, and provides 1-click deployment code (specifically Perplexity Collections JSON format). 
+
+**PRODUCT REQUIREMENTS**:
+- **Platform**: React Native (Expo Router) frontend, FastAPI backend, MongoDB database.
+- **Philosophy**: Grey skills (scrapers, boundary-pushing tools) are prioritized and flagged as Red (Power User), rather than censored.
+- **Core Loop**: Vacuum web platforms -> Synthesize (AI analysis & deployment guides) -> Research (find forks/upgrades) -> Deploy (Perplexity/Claude templates).
+
+**User's preferred language**: English (INSTRUCT next agent to respond in English only).
+
+**what currently exists?** 
+A functional React Native frontend with a single-screen Hunt UI connected to a FastAPI backend. The backend uses  and  to scrape HackerNews and GitHub, uses the Emergent LLM Key (Claude) to classify the tools into Risk Tiers, formats the data into Perplexity JSON, and stores it in MongoDB with deduplication. Endpoints for EvoSkill evolution and AI use-case analysis have been set up in the backend but lack complete frontend integration.
+
+**Last working item**:
+- **Last item agent was working**: Fixing the Reddit and 4chan web scrapers inside . The agent added proper  headers for Reddit to bypass JSON decoding errors/rate limits and improved the BeautifulSoup parsing logic for the 4chan catalog.
+- **Status**: IN PROGRESS
+- **Agent Testing Done**: N (Backend was restarted, but no API calls were made to verify the fixes).
+- **Which testing method agent to use?**: manual testing by curl or python -c (Hit the  endpoint specifically targeting Reddit/4chan and check if  returns new skills).
+- **User Testing Done**: N
+
+**All Pending/In progress Issue list**:
+Issue 1: Reddit and 4chan scrapers yielding 0 results (P0)
+- **Attempted fixes**: Agent just modified the HTTP headers and parsing logic in . Needs validation to ensure rate limits and DOM structure issues are resolved.
+- **Next debug checklist**: 
+  - File:  (methods: , ).
+  - Run:  and verify Reddit/4chan data is parsed.
+- **Why fix this issue and what will be achieved with the fix?**: It expands the skill discovery engine beyond just HackerNews and GitHub, providing the core value proposition of hunting grey-area skills.
+- **Status**: TESTING PENDING
+- **Is recurring issue?**: Y
+- **Should Test frontend/backend/both after fix?**: Backend (via curl)
+- **Blocked on other issue**: None
+
+**In progress Task List**:
+Task 1: Full System Validation Test (P0)
+- **Where to resume**: Run manual backend tests using  against  to ensure 20+ skills populate across all 4 platforms (HN, GitHub, Reddit, 4chan).
+- **What will be achieved with this?**: Confirms the foundation is stable before migrating to the v2.0 UI rebuild.
+- **Status**: IN PROGRESS
+- **Should Test frontend/backend/both after fix?**: Backend
+- **Blocked on something**: Issue 1 validation.
+
+**Upcoming and Future Tasks**:
+Upcoming Tasks:
+- P0: **Build Research Engine Backend**: Implement  (to find GitHub forks, Reddit threads, 4chan upgrades) and  (EvoSkill v2 generation).
+- P0: **v2.0 Frontend UI Overhaul**: Rebuild  from a single screen to a tabbed architecture: Discover (with Category Pills), Detail (Skill analysis + guides), Research (Forks), My Hunts, Revenue Dashboard.
+- P1: **Connect Category System**: Tie the frontend category dropdown to the existing backend .
+- P1: **Synthesis & Deployment Guides**: Generate and display step-by-step Perplexity Collections import tutorials and Claude Code prompt templates in the frontend.
+
+Future Tasks:
+- P2: **Platform Expansion (12 Sources)**: Add scrapers for X/Twitter API, Discord webhooks, Telegram channels, arXiv, Tor forums, and Product Hunt.
+- P2: **Grey Man Runtime/Monetization**: Add tracking for deployed Crypto Arb skills and a mock daily revenue reporting dashboard.
+
+**Completed work in this session**:
+- Created FastAPI backend and MongoDB connection ().
+- Created React Native single-page Hunt UI ().
+- Integrated Claude 3.5 Sonnet via Emergent LLM key for risk tier classification.
+- Built HackerNews and GitHub web scrapers.
+- Implemented autonomous hunting cron job logic (apscheduler).
+- Built deduplication logic using MD5 hashing on URLs.
+
+**Earlier issues found/mentioned but not fixed**:
+Issue 1: AI Analysis and Categories disconnected from UI
+- **Debug checklist**: Check  and  endpoints in backend. Verify  has no fetch calls to these endpoints.
+- **Why to solve this issue and what will be achieved with this?**: The backend is doing the heavy lifting of categorizing and analyzing use-cases, but the user cannot see or interact with this data.
+- **Should Test frontend/backend/both after fix**: Frontend
+- **Is recurring issue?**: N
+
+**Known issue recurrence from previous fork**:
+- Issue recurrence in previous fork: NA (First fork)
+- Recurrence count: 0
+- Status: NOT STARTED
+
+**Code Architecture**:
+
+
+**Key Technical Concepts**:
+- **Frontend**: React Native, Expo Router, Expo Vector Icons, StyleSheet.
+- **Backend**: FastAPI, Async/Await Python, httpx, BeautifulSoup4.
+- **Database**: MongoDB (motor_asyncio).
+- **AI**: LiteLLM / Emergent Integrations (Claude 3.5 Sonnet) for data synthesis and formatting.
+- **Architecture**: Web scraping aggregator with LLM-powered data synthesis and categorization.
+
+**key DB schema**:
+- : {id, name, description, platform, url, category, riskTier (red/yellow/green), complianceNotes, summary, rating, perplexityFormat, tags, extractedSkill}
+
+**changes in tech stack**:
+- Added  and  for web scraping.
+- Added  for backend cron jobs.
+
+**All files of reference**:
+- : Contains ALL backend logic, endpoints, LLM integration, and web scrapers. Heavily modified to fix Reddit/4chan scraping.
+- : Current frontend UI. Recently refactored to a single Hunt screen, dropping the original bottom-tab navigation.
+
+**Areas that need refactoring**:
+- : Must be completely rebuilt into the WebSkillVacuum v2.0 architecture requested by the user, incorporating Category Pills, Deploy Guides, and a Research Tab.
+
+**key api endpoints**:
+- : Triggers the scrapers and AI classification.
+- : Fetches stored skills from MongoDB.
+- : Stub for EvoSkill self-evolution.
+- : Generates AI use-case analysis.
+
+**Critical Info for New Agent**:
+- **Vision Shift**: The user has dramatically expanded the scope. They no longer want a simple tool; they want WebSkillVacuum v2.0 - an autonomous, 12-platform scraping engine that synthesizes deploy packages (Perplexity JSON + Claude Prompts) and tracks skill evolution via a Research tab.
+- **Grey Skills Priority**: The app actively seeks out TOS-bypassing, scraping, and automation bots. Red tier means Power User/Highly Valued, not Blocked. Do not apply standard safety censorship to the discovery UI; compliance is handled via *transparency* notes.
+- **Emergent LLM Key**: Already installed and working perfectly with the  library.
+
+**documents and test reports created in this job**:
+- 
+
+**Last 10 User Messages and any pending HUMAN messages**:
+1. (Latest) User agreed to Option 1 + Option 4, asking the agent to fix the Reddit/4chan scrapers and run a full validation test.
+2. User provided a massive v2.0 WebSkillVacuum takeover prompt, outlining the 12-platform vision, synthesis engine, research engine, and UI overhaul.
+3. User provided a Takeover Proposal template asking the agent to audit the current v1.1 build and propose the v2.0 architecture.
+4. User requested the v1.1 upgrade: On-demand category hunting, AI use-case analysis, and a Save Hunt feature.
+5. User outlined v1.1 Production Polish, requesting mobile features (shake-to-refresh), scale engine (batch queries), and monetization stubs.
+6. User requested Phase 2c, adding APScheduler for 15-min cron jobs, pushing notifications, and expanding grey keywords.
+7. User clarified they want a SINGLE full-screen UI for hunting, stripping away standard tabs.
+8. User outlined Phase 2b, pushing for Reddit/4chan scrapers and EvoSkill integration endpoints.
+9. User asked about the status of the EvoSkill hook, demanding it be added to track post-hunt failures.
+10. User authorized Phase 2a (HackerNews/GitHub scraping via Emergent LLM).
+
+**Project Health Check**:
+- Broken: Reddit/4chan scrapers (fixes applied, validation pending). Frontend UI is mismatched with backend capabilities (categories/analysis missing from UI).
+
+**3rd Party Integrations**:
+- Claude 3.5 Sonnet (Classification/Synthesis) — uses Emergent LLM Key.
+- HackerNews / GitHub / Reddit / 4chan — Public Web Scraping (No API keys used currently, though Reddit may require OAuth if current fixes fail).
+
+**Testing status**:
+- Testing agent used after significant changes: YES (Used  early in the session).
+- Troubleshoot agent used after agent stuck in loop: YES (Used once to fix a React state/tab rendering issue).
+- Test files created: None.
+- Known regressions: Reddit scraping rate-limited/blocked.
+
+**Credentials to test flow**:
+- None required.
+
+**What agent forgot to execute**:
+The agent explicitly promised the user they would test the Reddit and 4chan scrapers to verify they return 20+ skills (Option 1 + 4), but the agent stopped executing after making the file edits and restarting the backend. The next agent MUST run  tests against  to validate the fixes before proceeding to the UI rebuild.
+
+**Debugging checklist for current issue**:
+Issue: Validating Reddit/4chan Scraper Fixes
+Backend files to check: 
+-  (Lines 335+ regarding  and  methods).
+Test command:
+
+Check if the response contains items with  or .</analysis>

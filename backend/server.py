@@ -333,26 +333,27 @@ class SkillHunter:
         return results
     
     async def hunt_reddit(self, query: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Hunt for AI skills on Reddit (r/AI_Agents, r/perplexity_ai, r/ClaudeAI)"""
+        """Hunt for AI skills on Reddit via RSS feeds (bypasses JSON API blocking)"""
         results = []
         try:
             subreddits = ['AI_Agents', 'LocalLLaMA', 'ClaudeAI', 'OpenAI', 'selfhosted']
             
             # Grey keywords (morals off - find boundary-pushing content)
             grey_keywords = ['jailbreak', 'scraper', 'grey', 'undetectable', '4chan bot', 
-                           'vibe hack', 'bypass', 'automation', 'agent', 'skill', 'tool', 'bot']
+                           'vibe hack', 'bypass', 'automation', 'agent', 'skill', 'tool', 'bot',
+                           'llm', 'gpt', 'claude', 'ai', 'workflow', 'prompt']
             if query:
                 grey_keywords.append(query.lower())
             
             async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
                 headers = {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
                 }
                 
                 for subreddit in subreddits:
                     try:
-                        # Get new posts from subreddit - use old.reddit for better reliability
-                        url = f"https://old.reddit.com/r/{subreddit}/new/.json?limit=25"
+                        # Use RSS feed - bypasses Reddit's JSON API blocking
+                        url = f"https://www.reddit.com/r/{subreddit}/new.rss"
                         response = await client.get(url, headers=headers)
                         
                         # Check if we got rate limited or blocked
@@ -361,29 +362,47 @@ class SkillHunter:
                             await asyncio.sleep(2)
                             continue
                         
-                        response.raise_for_status()
-                        data = response.json()
-                        posts = data.get('data', {}).get('children', [])
+                        if response.status_code != 200:
+                            logger.warning(f"Reddit r/{subreddit} returned {response.status_code}")
+                            continue
                         
-                        logger.info(f"Found {len(posts)} posts in r/{subreddit}")
+                        # Parse RSS/Atom feed using BeautifulSoup with lxml-xml parser
+                        try:
+                            soup = BeautifulSoup(response.text, 'lxml-xml')
+                        except Exception:
+                            # Fallback to html.parser
+                            soup = BeautifulSoup(response.text, 'html.parser')
+                        entries = soup.find_all('entry')
                         
-                        for post in posts:
-                            post_data = post.get('data', {})
-                            title = post_data.get('title', '')
-                            selftext = post_data.get('selftext', '')
-                            url_post = post_data.get('url', '')
-                            permalink = f"https://www.reddit.com{post_data.get('permalink', '')}"
-                            
-                            # Check for grey keywords
-                            combined = f"{title} {selftext}".lower()
-                            if any(kw in combined for kw in grey_keywords):
-                                results.append({
-                                    'source': f'Reddit r/{subreddit}',
-                                    'url': permalink,
-                                    'title': title,
-                                    'description': f"{selftext[:300] if selftext else title}... ({post_data.get('num_comments', 0)} comments, {post_data.get('score', 0)} points)",
-                                    'raw_data': post_data
-                                })
+                        logger.info(f"Found {len(entries)} posts in r/{subreddit} via RSS")
+                        
+                        for entry in entries[:15]:  # Limit per subreddit
+                            try:
+                                title_elem = entry.find('title')
+                                link_elem = entry.find('link')
+                                content_elem = entry.find('content')
+                                
+                                title = title_elem.text.strip() if title_elem else ''
+                                permalink = link_elem.get('href', '') if link_elem else ''
+                                content_html = content_elem.text if content_elem else ''
+                                
+                                # Strip HTML from content
+                                content_soup = BeautifulSoup(content_html, 'html.parser')
+                                content_text = content_soup.get_text()[:500]
+                                
+                                # Check for grey keywords
+                                combined = f"{title} {content_text}".lower()
+                                if any(kw in combined for kw in grey_keywords):
+                                    results.append({
+                                        'source': f'Reddit r/{subreddit}',
+                                        'url': permalink,
+                                        'title': title,
+                                        'description': f"{content_text[:300]}...",
+                                        'raw_data': {'subreddit': subreddit, 'content': content_text}
+                                    })
+                            except Exception as e:
+                                logger.error(f"Error parsing Reddit entry: {e}")
+                                continue
                         
                         # Rate limiting - be nice to Reddit
                         await asyncio.sleep(1)
@@ -392,7 +411,7 @@ class SkillHunter:
                         logger.error(f"Error scraping r/{subreddit}: {e}")
                         continue
                 
-                logger.info(f"Found {len(results)} grey skills on Reddit")
+                logger.info(f"Found {len(results)} grey skills on Reddit via RSS")
                 
         except Exception as e:
             logger.error(f"Reddit hunt error: {e}")

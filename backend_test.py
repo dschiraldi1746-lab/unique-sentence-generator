@@ -10,7 +10,7 @@ import sys
 from typing import Dict, Any, List
 
 # Backend URL from frontend .env
-BACKEND_URL = "https://subagent-finder.preview.emergentagent.com/api"
+BACKEND_URL = "https://skill-predator.preview.emergentagent.com/api"
 
 class SkillHunterTester:
     def __init__(self):
