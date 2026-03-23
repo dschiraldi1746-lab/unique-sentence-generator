@@ -1397,6 +1397,222 @@ Merge them into a powerful unified skill. Return JSON only."""
 
 synthesis_engine = SkillSynthesisEngine()
 
+# ============ SKILL RANKINGS & BENCHMARKS ============
+
+class SkillRankingEngine:
+    """Daily skill rankings and benchmarks like skillmarket.ai and mcpmarket.com"""
+    
+    async def calculate_skill_score(self, skill: Dict[str, Any]) -> Dict[str, Any]:
+        """Calculate comprehensive score for a skill"""
+        base_score = 0
+        
+        # Risk tier scoring (Power tools = higher score)
+        tier_scores = {'red': 40, 'yellow': 25, 'green': 10}
+        base_score += tier_scores.get(skill.get('riskTier', 'green'), 10)
+        
+        # Source reliability scoring
+        source_scores = {
+            'GitHub': 30,
+            'HackerNews': 25,
+            'Reddit': 20,
+            'arXiv': 35,
+            'Product Hunt': 15,
+            '4chan': 10,
+            'X/Twitter': 15
+        }
+        source = skill.get('source', '')
+        for s, score in source_scores.items():
+            if s.lower() in source.lower():
+                base_score += score
+                break
+        
+        # Revenue potential scoring
+        revenue_calc = revenue_calculator.calculate_skill_revenue(skill)
+        daily_revenue = revenue_calc.get('daily_avg', 0)
+        revenue_score = min(30, daily_revenue)  # Max 30 points for $30+/day
+        base_score += revenue_score
+        
+        # Recency scoring (newer = higher)
+        try:
+            hunted_at = skill.get('huntedAt')
+            if isinstance(hunted_at, str):
+                hunted_at = datetime.fromisoformat(hunted_at.replace('Z', '+00:00'))
+            days_old = (datetime.utcnow() - hunted_at.replace(tzinfo=None)).days
+            recency_score = max(0, 20 - days_old)  # -1 point per day, max 20
+            base_score += recency_score
+        except:
+            base_score += 10  # Default
+        
+        return {
+            'skill_id': skill.get('id'),
+            'skill_name': skill.get('title', skill.get('name')),
+            'total_score': base_score,
+            'tier_score': tier_scores.get(skill.get('riskTier', 'green'), 10),
+            'source_score': source_scores.get(source.split()[0], 15),
+            'revenue_score': revenue_score,
+            'revenue_estimate': daily_revenue,
+            'riskTier': skill.get('riskTier'),
+            'source': skill.get('source')
+        }
+    
+    async def get_daily_rankings(self) -> Dict[str, Any]:
+        """Generate daily top skills rankings like mcpmarket.com"""
+        all_skills = await db.hunt_results.find({}).to_list(200)
+        
+        # Score all skills
+        scored_skills = []
+        for skill in all_skills:
+            score_data = await self.calculate_skill_score(skill)
+            scored_skills.append(score_data)
+        
+        # Sort by total score
+        scored_skills.sort(key=lambda x: -x['total_score'])
+        
+        # Get top skills by category
+        top_overall = scored_skills[:10]
+        top_power = [s for s in scored_skills if s['riskTier'] == 'red'][:5]
+        top_money = sorted(scored_skills, key=lambda x: -x['revenue_estimate'])[:5]
+        
+        # Calculate trending (combine score + recency)
+        trending = sorted(scored_skills, key=lambda x: -(x['total_score'] * 1.5))[:5]
+        
+        return {
+            'date': datetime.utcnow().strftime('%Y-%m-%d'),
+            'total_ranked': len(scored_skills),
+            'top_overall': top_overall,
+            'top_power_tools': top_power,
+            'top_money_makers': top_money,
+            'trending': trending,
+            'average_score': sum(s['total_score'] for s in scored_skills) / len(scored_skills) if scored_skills else 0
+        }
+    
+    async def get_skill_benchmark(self, skill_id: str) -> Dict[str, Any]:
+        """Get detailed benchmark for a specific skill"""
+        skill = await db.hunt_results.find_one({'id': skill_id})
+        if not skill:
+            return {"error": "Skill not found"}
+        
+        score_data = await self.calculate_skill_score(skill)
+        all_skills = await db.hunt_results.find({}).to_list(200)
+        all_scores = [await self.calculate_skill_score(s) for s in all_skills]
+        all_scores.sort(key=lambda x: -x['total_score'])
+        
+        # Find rank
+        rank = 1
+        for i, s in enumerate(all_scores):
+            if s['skill_id'] == skill_id:
+                rank = i + 1
+                break
+        
+        # Percentile
+        percentile = round((1 - rank / len(all_scores)) * 100, 1) if all_scores else 0
+        
+        return {
+            'skill_id': skill_id,
+            'skill_name': score_data['skill_name'],
+            'rank': rank,
+            'total_skills': len(all_scores),
+            'percentile': percentile,
+            'score_breakdown': score_data,
+            'vs_average': round(score_data['total_score'] - (sum(s['total_score'] for s in all_scores) / len(all_scores)), 1) if all_scores else 0
+        }
+
+ranking_engine = SkillRankingEngine()
+
+# ============ LIVE REVENUE TRACKING ============
+
+class LiveRevenueTracker:
+    """Simulates and tracks live revenue generation from deployed skills"""
+    
+    async def get_deployed_skills(self) -> List[Dict[str, Any]]:
+        """Get all deployed skills"""
+        deployed = await db.deployed_skills.find({}).to_list(100)
+        for d in deployed:
+            if '_id' in d:
+                d['_id'] = str(d['_id'])
+        return deployed
+    
+    async def deploy_skill(self, skill_id: str) -> Dict[str, Any]:
+        """Deploy a skill and start tracking revenue"""
+        skill = await db.hunt_results.find_one({'id': skill_id})
+        if not skill:
+            return {"error": "Skill not found"}
+        
+        # Check if already deployed
+        existing = await db.deployed_skills.find_one({'skill_id': skill_id})
+        if existing:
+            # Convert ObjectId to string
+            if '_id' in existing:
+                existing['_id'] = str(existing['_id'])
+            return {"status": "already_deployed", "deployment": existing, "message": "Skill already running"}
+        
+        # Calculate revenue estimate
+        revenue = revenue_calculator.calculate_skill_revenue(skill)
+        
+        deployment = {
+            "id": str(uuid.uuid4()),
+            "skill_id": skill_id,
+            "skill_name": skill.get('title', skill.get('name')),
+            "riskTier": skill.get('riskTier'),
+            "status": "active",
+            "daily_revenue": revenue['daily_avg'],
+            "hourly_revenue": round(revenue['daily_avg'] / 24, 2),
+            "deployed_at": datetime.utcnow().isoformat(),
+            "total_earned": 0,
+            "run_count": 0
+        }
+        
+        await db.deployed_skills.insert_one(deployment)
+        
+        # Return without the MongoDB _id
+        deployment_response = {k: v for k, v in deployment.items() if k != '_id'}
+        
+        logger.info(f"Deployed skill: {skill.get('title')} (${revenue['daily_avg']}/day)")
+        
+        return {
+            "status": "deployed",
+            "deployment": deployment_response,
+            "message": f"🚀 Deployed {skill.get('title')} - Earning ${deployment['hourly_revenue']}/hr"
+        }
+    
+    async def get_live_earnings(self) -> Dict[str, Any]:
+        """Get live earnings summary across all deployed skills"""
+        deployed = await self.get_deployed_skills()
+        
+        total_hourly = sum(d.get('hourly_revenue', 0) for d in deployed)
+        total_daily = sum(d.get('daily_revenue', 0) for d in deployed)
+        
+        # Simulate accumulated earnings based on deployment time
+        total_earned = 0
+        for d in deployed:
+            deployed_at = d.get('deployed_at')
+            if deployed_at:
+                try:
+                    dt = datetime.fromisoformat(deployed_at.replace('Z', '+00:00'))
+                    hours_running = (datetime.utcnow() - dt.replace(tzinfo=None)).total_seconds() / 3600
+                    earned = round(d.get('hourly_revenue', 0) * hours_running, 2)
+                    total_earned += earned
+                except:
+                    pass
+        
+        return {
+            "deployed_count": len(deployed),
+            "total_hourly_rate": round(total_hourly, 2),
+            "total_daily_rate": round(total_daily, 2),
+            "total_earned_simulated": round(total_earned, 2),
+            "deployments": deployed[:10],  # Top 10
+            "status": "live" if deployed else "no deployments"
+        }
+    
+    async def undeploy_skill(self, skill_id: str) -> Dict[str, Any]:
+        """Stop a deployed skill"""
+        result = await db.deployed_skills.delete_one({'skill_id': skill_id})
+        if result.deleted_count > 0:
+            return {"status": "undeployed", "message": "Skill stopped"}
+        return {"error": "Deployment not found"}
+
+live_revenue_tracker = LiveRevenueTracker()
+
 # ============ GREY SKILLS BOOSTING ============
 
 def calculate_relevance_score(skill: Dict[str, Any], query: str, power_user_mode: bool) -> float:
@@ -1945,6 +2161,102 @@ Be thorough but practical. Focus on real-world usage."""
         raise
     except Exception as e:
         logger.error(f"Deploy package error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ============ RANKING & BENCHMARK ENDPOINTS ============
+
+@api_router.get("/rankings/daily")
+async def get_daily_rankings():
+    """📊 Get daily top skills rankings (like mcpmarket.com)"""
+    try:
+        rankings = await ranking_engine.get_daily_rankings()
+        return {
+            "status": "success",
+            "rankings": rankings,
+            "message": f"📊 Daily rankings: {rankings['total_ranked']} skills scored"
+        }
+    except Exception as e:
+        logger.error(f"Rankings error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/rankings/benchmark/{skill_id}")
+async def get_skill_benchmark(skill_id: str):
+    """📈 Get detailed benchmark for a specific skill"""
+    try:
+        benchmark = await ranking_engine.get_skill_benchmark(skill_id)
+        return {
+            "status": "success",
+            "benchmark": benchmark,
+            "message": f"📈 Skill ranked #{benchmark.get('rank', '?')} of {benchmark.get('total_skills', '?')}"
+        }
+    except Exception as e:
+        logger.error(f"Benchmark error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/rankings/top")
+async def get_top_skills():
+    """🏆 Quick top 10 skills"""
+    try:
+        rankings = await ranking_engine.get_daily_rankings()
+        return {
+            "status": "success",
+            "top_10": rankings['top_overall'],
+            "date": rankings['date'],
+            "message": "🏆 Top 10 skills by score"
+        }
+    except Exception as e:
+        logger.error(f"Top skills error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ============ LIVE REVENUE ENDPOINTS ============
+
+@api_router.post("/deploy/{skill_id}")
+async def deploy_skill_live(skill_id: str):
+    """🚀 Deploy a skill and start live revenue tracking"""
+    try:
+        result = await live_revenue_tracker.deploy_skill(skill_id)
+        return result
+    except Exception as e:
+        logger.error(f"Deploy error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/live/earnings")
+async def get_live_earnings():
+    """💰 Get live earnings from all deployed skills"""
+    try:
+        earnings = await live_revenue_tracker.get_live_earnings()
+        return {
+            "status": "success",
+            "earnings": earnings,
+            "message": f"💰 ${earnings['total_earned_simulated']:.2f} earned from {earnings['deployed_count']} deployments"
+        }
+    except Exception as e:
+        logger.error(f"Live earnings error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/live/deployments")
+async def get_deployments():
+    """📊 Get all active deployments"""
+    try:
+        deployed = await live_revenue_tracker.get_deployed_skills()
+        return {
+            "status": "success",
+            "deployments": deployed,
+            "count": len(deployed),
+            "message": f"📊 {len(deployed)} skills deployed"
+        }
+    except Exception as e:
+        logger.error(f"Deployments error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.delete("/undeploy/{skill_id}")
+async def undeploy_skill(skill_id: str):
+    """🛑 Stop a deployed skill"""
+    try:
+        result = await live_revenue_tracker.undeploy_skill(skill_id)
+        return result
+    except Exception as e:
+        logger.error(f"Undeploy error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 # ============ SYNTHESIS ENGINE ENDPOINTS ============

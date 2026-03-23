@@ -70,11 +70,11 @@ interface DeployPackage {
 // ============ NEURAL CORE CATEGORIES ============
 const NEURAL_CATEGORIES = [
   { id: 'all', name: 'All Skills', icon: 'grid-outline', gradient: ['#3b82f6', '#8b5cf6'] },
+  { id: 'top', name: '🏆 Top Ranked', icon: 'trophy', gradient: ['#fbbf24', '#f59e0b'] },
   { id: 'red', name: 'Power $$$', icon: 'flash', gradient: ['#ef4444', '#f97316'] },
   { id: 'yellow', name: 'Experimental', icon: 'flask', gradient: ['#f59e0b', '#eab308'] },
   { id: 'money', name: 'Money Makers', icon: 'logo-bitcoin', gradient: ['#10b981', '#14b8a6'] },
   { id: 'scrapers', name: 'Scrapers', icon: 'code-slash', gradient: ['#8b5cf6', '#a855f7'] },
-  { id: 'research', name: 'Research', icon: 'library', gradient: ['#06b6d4', '#0ea5e9'] },
 ];
 
 // ============ MAIN COMPONENT ============
@@ -92,6 +92,7 @@ export default function NeuralCoreV3() {
   const [stats, setStats] = useState<any>(null);
   const [mutants, setMutants] = useState<any[]>([]);
   const [clusters, setClusters] = useState<any>(null);
+  const [rankings, setRankings] = useState<any>(null);
   
   // UI state
   const [isLoading, setIsLoading] = useState(true);
@@ -163,6 +164,7 @@ export default function NeuralCoreV3() {
       loadStats(),
       loadRevenue(),
       loadMutants(),
+      loadRankings(),
     ]);
     setIsLoading(false);
   };
@@ -208,6 +210,16 @@ export default function NeuralCoreV3() {
     }
   };
   
+  const loadRankings = async () => {
+    try {
+      const response = await fetch(`${EXPO_PUBLIC_BACKEND_URL}/api/rankings/daily`);
+      const data = await response.json();
+      setRankings(data.rankings);
+    } catch (error) {
+      console.error('Error loading rankings:', error);
+    }
+  };
+  
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await loadAllData();
@@ -248,6 +260,12 @@ export default function NeuralCoreV3() {
     
     if (category === 'all') {
       setFilteredSkills(skills);
+    } else if (category === 'top') {
+      // Filter by top ranked skills
+      if (rankings?.top_overall) {
+        const topIds = rankings.top_overall.map((s: any) => s.skill_id);
+        setFilteredSkills(skills.filter(s => topIds.includes(s.id)));
+      }
     } else if (category === 'red') {
       setFilteredSkills(skills.filter(s => s.riskTier === 'red'));
     } else if (category === 'yellow') {
@@ -264,11 +282,6 @@ export default function NeuralCoreV3() {
         s.title.toLowerCase().includes('scraper') || 
         s.description.toLowerCase().includes('scraping') ||
         s.description.toLowerCase().includes('crawler')
-      ));
-    } else if (category === 'research') {
-      setFilteredSkills(skills.filter(s => 
-        s.source.includes('arXiv') || 
-        s.title.toLowerCase().includes('research')
       ));
     }
   };
@@ -503,6 +516,31 @@ export default function NeuralCoreV3() {
             </Text>
           </LinearGradient>
         </View>
+      )}
+
+      {/* Quick Deploy for Beginners - ITERATION 2 */}
+      {rankings?.top_overall?.[0] && (
+        <TouchableOpacity 
+          style={styles.quickDeployBanner}
+          onPress={() => {
+            const topSkill = skills.find(s => s.id === rankings.top_overall[0].skill_id);
+            if (topSkill) openSkillDetail(topSkill);
+          }}
+        >
+          <LinearGradient
+            colors={['rgba(16, 185, 129, 0.25)', 'rgba(5, 150, 105, 0.15)']}
+            style={styles.quickDeployGradient}
+          >
+            <View style={styles.quickDeployLeft}>
+              <Text style={styles.quickDeployTitle}>🚀 QUICK DEPLOY</Text>
+              <Text style={styles.quickDeploySkill}>{rankings.top_overall[0].skill_name?.substring(0, 30)}...</Text>
+              <Text style={styles.quickDeployRevenue}>${rankings.top_overall[0].revenue_estimate}/day potential</Text>
+            </View>
+            <View style={styles.quickDeployButton}>
+              <Text style={styles.quickDeployButtonText}>Deploy Now →</Text>
+            </View>
+          </LinearGradient>
+        </TouchableOpacity>
       )}
 
       {/* Mutants Section (if any) */}
@@ -1119,6 +1157,53 @@ const styles = StyleSheet.create({
   },
   gridBottom: {
     height: 40,
+  },
+  
+  // Quick Deploy Banner (Beginner UX)
+  quickDeployBanner: {
+    marginHorizontal: 16,
+    marginBottom: 16,
+    borderRadius: 16,
+    overflow: 'hidden',
+  },
+  quickDeployGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.3)',
+  },
+  quickDeployLeft: {
+    flex: 1,
+  },
+  quickDeployTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#10b981',
+    marginBottom: 4,
+  },
+  quickDeploySkill: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#fff',
+    marginBottom: 2,
+  },
+  quickDeployRevenue: {
+    fontSize: 13,
+    color: 'rgba(255,255,255,0.6)',
+  },
+  quickDeployButton: {
+    backgroundColor: '#10b981',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  quickDeployButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '700',
   },
   
   // Mutants Section
