@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mistral Assist</string>
+    <string name="close">Close</string>
+    <string name="send">Send</string>
+    <string name="ask_hint">Ask anything…</string>
+    <string name="thinking">Thinking…</string>
+    <string name="no_api_key">No API key set. Open Mistral Assist and add one from console.mistral.ai.</string>
+    <string name="error_prefix">Error: %1$s</string>
+    <string name="key_saved">API key saved.</string>
+    <string name="key_cleared">API key cleared.</string>
+    <string name="main_intro">Long-press the power button to open a floating prompt box over any screen. Type your question and the Mistral answer appears in the same box.</string>
+    <string name="api_key_title">Mistral API key</string>
+    <string name="api_key_hint">Paste key from console.mistral.ai</string>
+    <string name="save">Save</string>
+    <string name="test_title">Test the connection</string>
+    <string name="test_hint">Type a test question</string>
+    <string name="test_button">Run test</string>
+    <string name="setup_title">One-time setup</string>
+    <string name="setup_steps">1. Save your API key above.\n2. Open Settings → Apps → Choose default apps → Digital assistant app and pick Mistral Assist.\n3. Long-press the power button. On Samsung, if that still wakes Bixby, open Settings → Advanced features → Side button and set Press and hold to the assistant, or use Good Lock → RegiStar to remap the side button.</string>
+</resources>
